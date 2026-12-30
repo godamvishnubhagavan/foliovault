@@ -163,6 +163,33 @@ import { PdfEngine } from './pdf-engine.js';
         <circle cx="32" cy="32" r="3" fill="${accent}"/>
       </svg>`;
     }
+    if (book.genre === 'mystery') {
+      return `<svg width="64" height="64" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <circle cx="28" cy="28" r="14" stroke="${accent}" stroke-width="1.5"/>
+        <circle cx="28" cy="28" r="8" stroke="#faf6f0" stroke-opacity="0.55" stroke-width="1"/>
+        <line x1="38.5" y1="38.5" x2="51" y2="51" stroke="${accent}" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>`;
+    }
+    if (book.genre === 'gothic') {
+      return `<svg width="64" height="64" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <path d="M40 16a18 18 0 1 0 0 32 14 14 0 1 1 0-32z" fill="${accent}" fill-opacity="0.22" stroke="${accent}" stroke-width="1.4"/>
+        <circle cx="44" cy="24" r="1.6" fill="#faf6f0"/>
+        <circle cx="48" cy="34" r="1.1" fill="${accent}"/>
+      </svg>`;
+    }
+    if (book.genre === 'scifi' || book.genre === 'adventure') {
+      return `<svg width="64" height="64" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <circle cx="32" cy="32" r="21" stroke="${accent}" stroke-opacity="0.5" stroke-width="1" stroke-dasharray="3 3"/>
+        <polygon points="32,12 36,28 52,32 36,36 32,52 28,36 12,32 28,28" fill="${accent}" fill-opacity="0.2" stroke="${accent}" stroke-width="1.3"/>
+        <circle cx="32" cy="32" r="3" fill="#faf6f0"/>
+      </svg>`;
+    }
+    if (book.genre === 'poetry') {
+      return `<svg width="64" height="64" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <path d="M32 14c-8 10-8 22 0 32 8-10 8-22 0-32z" fill="${accent}" fill-opacity="0.22" stroke="${accent}" stroke-width="1.3"/>
+        <path d="M32 46c-12-2-18-10-16-20 8 2 14 8 16 20zm0 0c12-2 18-10 16-20-8 2-14 8-16 20z" stroke="#faf6f0" stroke-opacity="0.7" stroke-width="1.1"/>
+      </svg>`;
+    }
     return `<svg width="64" height="64" viewBox="0 0 64 64" fill="none" aria-hidden="true">
       <polygon points="32,8 37,27 56,32 37,37 32,56 27,37 8,32 27,27" fill="${accent}" fill-opacity="0.18" stroke="${accent}" stroke-width="1.3"/>
       <circle cx="32" cy="32" r="4.5" stroke="#faf6f0" stroke-width="1.2"/>
@@ -389,9 +416,17 @@ import { PdfEngine } from './pdf-engine.js';
       if (state.ebooksFilter === 'custom') return !!b.isCustom;
       if (b.section !== 'ebooks' && !b.isCustom && !b.isUploaded) return false;
       if (state.ebooksFilter === 'Famous Writers' && b.category !== 'Famous Writers') return false;
+      if (state.ebooksFilter.startsWith('genre:')) {
+        const g = state.ebooksFilter.slice(6);
+        if (g === 'scifi') {
+          if (b.genre !== 'scifi' && b.genre !== 'adventure') return false;
+        } else if (b.genre !== g) {
+          return false;
+        }
+      }
       if (state.ebooksFilter === 'free' && b.access !== 'free') return false;
       if (state.ebooksFilter === 'members' && b.access !== 'members') return false;
-      return !eq || `${b.title} ${b.author} ${b.code} ${b.overview}`.toLowerCase().includes(eq);
+      return !eq || `${b.title} ${b.author} ${b.code} ${b.overview} ${b.genre || ''}`.toLowerCase().includes(eq);
     });
     $('ebooks-grid').innerHTML = ebooks.length
       ? ebooks.map(renderBookCard).join('')
@@ -414,6 +449,11 @@ import { PdfEngine } from './pdf-engine.js';
     $('manga-grid').innerHTML = list.filter((b) => b.category === 'Manga').map(renderBookCard).join('');
 
     // Stats & Library Badge
+    const pdfBooks = list.filter((b) => b.pdfUrl || b.isUploaded);
+    const totalPdfPages = pdfBooks.reduce((sum, b) => sum + (Number(b.pages) || 0), 0);
+    if ($('stat-total-pdfs')) $('stat-total-pdfs').textContent = String(pdfBooks.length);
+    if ($('stat-total-pages')) $('stat-total-pages').textContent = totalPdfPages.toLocaleString();
+
     const libIds = [...new Set([...state.uploadedBooks.map((b) => b.id), ...Object.keys(state.library)])].filter((id) =>
       allBooks().some((b) => b.id === id)
     );

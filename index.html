@@ -156,9 +156,9 @@
 
       <!-- Clean Metrics Ribbon -->
       <div class="metrics-ribbon">
-        <div class="metric-item"><span class="metric-value">6</span><span class="metric-label">Illustrated Classics</span></div>
+        <div class="metric-item"><span class="metric-value" id="stat-total-pdfs">25</span><span class="metric-label">Full-PDF Classics</span></div>
+        <div class="metric-item"><span class="metric-value" id="stat-total-pages">3,975</span><span class="metric-label">Searchable Pages</span></div>
         <div class="metric-item"><span class="metric-value">8</span><span class="metric-label">Study Volumes</span></div>
-        <div class="metric-item"><span class="metric-value">4</span><span class="metric-label">Manga Editions</span></div>
         <div class="metric-item"><span class="metric-value">500MB+</span><span class="metric-label">Streaming PDF Limit</span></div>
         <div class="metric-item"><span class="metric-value" id="stat-saved-words">0</span><span class="metric-label">Saved Words</span></div>
       </div>
@@ -179,19 +179,22 @@
       <div class="section-block">
         <div class="section-header">
           <div>
-            <span class="section-kicker">Collector Shelf</span>
+            <span class="section-kicker">Public-Domain Collector Shelf</span>
             <h2 class="section-title">Literary Classics &amp; Community Releases</h2>
-            <p class="section-sub">Illustrated clothbound editions ready to read with tap dictionary, full-text search, and Circle Search.</p>
+            <p class="section-sub">25 copyright-free masterpieces ready to stream, search across every page, tap for definitions, and explore with Circle Search.</p>
           </div>
           <div class="filter-bar">
             <input type="text" id="ebooks-filter-input" class="fv-input" placeholder="Filter title or author…" style="width:200px;" />
             <select id="ebooks-filter-select" class="fv-select" aria-label="Filter ebooks">
               <option value="all">All Books</option>
-              <option value="Famous Writers">Classics (6)</option>
+              <option value="Famous Writers">All Classics (25)</option>
+              <option value="genre:mystery">Mystery &amp; Detective</option>
+              <option value="genre:gothic">Gothic &amp; Horror</option>
+              <option value="genre:scifi">Sci-Fi &amp; Adventure</option>
+              <option value="genre:fiction">Fiction &amp; Romance</option>
+              <option value="genre:poetry">Poetry</option>
               <option value="uploaded">My Uploaded PDFs</option>
               <option value="custom">Creator Releases</option>
-              <option value="free">Free Access</option>
-              <option value="members">Members-Only</option>
             </select>
           </div>
         </div>
