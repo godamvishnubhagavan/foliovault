@@ -10,7 +10,7 @@ import {
   savePdfBlob, getPdfBlob, deletePdfBlob, formatBytes
 } from './storage.js';
 import { lookupWord, lookupWikipedia, speakWord, cleanTerm } from './dictionary.js';
-import { launchCircleLens, extractKeywords, extractEntities, summarizeSelection } from './lens.js';
+import { launchCircleLens, extractKeywords, extractEntities, summarizeSelection } from './lens.js?v=3';
 import { PdfEngine } from './pdf-engine.js';
 
 (() => {
