@@ -700,10 +700,12 @@ import { PdfEngine } from './pdf-engine.js';
     $('r-font-wrap').classList.remove('hidden');
     $('rdr-close-pdf-btn').classList.add('hidden');
 
-    const chapters = book.chapters || [{ title: book.title, paragraphs: [book.overview] }];
+    const chapters = book.chapters?.length
+      ? book.chapters
+      : [{ title: book.title, paragraphs: [book.synopsis || book.overview || ''] }];
     if (state.readerChapterIdx >= chapters.length) state.readerChapterIdx = 0;
-    const ch = chapters[state.readerChapterIdx];
-    state.currentPlainText = (ch.paragraphs || [ch.summary || book.overview]).join(' ');
+    const ch = chapters[state.readerChapterIdx] || chapters[0];
+    state.currentPlainText = (ch.paragraphs || [ch.summary || book.overview || '']).join(' ');
 
     $('rdr-title').textContent = book.title;
     $('rdr-sub').textContent = `Chapter ${state.readerChapterIdx + 1} of ${chapters.length} • ${book.author}`;
@@ -821,7 +823,16 @@ import { PdfEngine } from './pdf-engine.js';
 
     // Case 2: Hosted PDF (HTTP 206 Byte-Range streaming)
     if (book.pdfUrl) {
-      showTextMode();
+      state.pdfActive = false;
+      $('text-sheet').classList.add('hidden');
+      $('pdf-pages-host').innerHTML = '';
+      $('pdf-pages-host').classList.remove('hidden');
+      $('rdr-title').textContent = book.title;
+      $('rdr-sub').textContent = `Loading ${book.pages || ''} pages…`;
+      $('rdr-page-input').value = String(startPdfPage);
+      $('rdr-page-total').textContent = `/ ${book.pages || 1}`;
+      $('rdr-scrubber').max = String(book.pages || 1);
+      $('rdr-scrubber').value = String(startPdfPage);
       setReaderStatus(`Streaming full PDF (${book.title})…`, true);
       try {
         const info = await pdfEngine.loadFromUrl(book.pdfUrl, book.title);
@@ -832,7 +843,8 @@ import { PdfEngine } from './pdf-engine.js';
         renderSidebarContents();
         saveReaderProgress();
       } catch {
-        setReaderStatus('Full PDF could not be streamed (offline or file:// mode). Showing built-in chapters — click Open PDF to load from disk.', true);
+        showTextMode();
+        setReaderStatus('Full PDF could not be streamed (offline or file:// mode). Showing summary — click Open PDF to load from disk.', true);
       }
       return;
     }
