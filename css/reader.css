@@ -988,19 +988,20 @@
   bottom: 66px;
   z-index: var(--z-popover);
   width: min(640px, calc(100vw - 24px));
-  max-height: min(64vh, 520px);
-  overflow-y: auto;
+  max-height: min(72vh, 560px);
+  overflow: hidden;
   background: var(--r-chrome);
   color: var(--r-ink);
   border: 1px solid var(--r-border);
   border-radius: 18px;
-  padding: 18px;
+  padding: 16px 18px;
   box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 .lens-sheet-head {
+  flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1010,29 +1011,34 @@
   border-bottom: 1px solid var(--r-border);
 }
 .lens-captured-box {
+  flex-shrink: 0;
   width: 100%;
-  min-height: 58px;
-  max-height: 110px;
+  min-height: 48px;
+  max-height: 86px;
   resize: vertical;
   border: 1px solid var(--r-border);
   border-radius: 9px;
   background: var(--r-surface);
   color: var(--r-ink);
   font-family: var(--font-serif);
-  font-size: 0.98rem;
-  line-height: 1.48;
-  padding: 9px 11px;
+  font-size: 0.96rem;
+  line-height: 1.44;
+  padding: 8px 11px;
   outline: none;
 }
 .lens-captured-box:focus {
   border-color: var(--r-accent);
 }
 .lens-tabs {
+  flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 .lens-body {
+  flex: 1 1 auto;
+  min-height: 70px;
+  overflow-y: auto;
   font-family: var(--font-serif);
   font-size: 1rem;
   line-height: 1.56;
@@ -1043,6 +1049,7 @@
   padding: 12px 14px;
 }
 .lens-actions {
+  flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

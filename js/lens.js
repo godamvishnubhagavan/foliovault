@@ -39,11 +39,20 @@ export function extractKeywords(text, max = 10) {
 
 export function extractEntities(text) {
   const matches = String(text || '').match(/\b[A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})?\b/g) || [];
-  const ignore = new Set(['The','When','After','Before','Outside','Inside','There','Walking','Facing','Behind','However','Suddenly','Chapter','Page','Part']);
+  const ignore = new Set([
+    'The','When','After','Before','Outside','Inside','There','Walking','Facing','Behind',
+    'However','Suddenly','Chapter','Page','Part','From','With','Into','While','Since','Until',
+    'About','Above','Below','Under','Between','Through','Because','Although','Though','These',
+    'Those','Without','Within','Against','Around','Across','Along','Among','Every','Other',
+    'Another','Again','Never','Always','Being','Having','Could','Would','Should','Might','Shall',
+    'Must','Then','They','Their','Were','Have','Some','Many','Most','Such','Only','Very','Even',
+    'Just','Like','Also','Still','Here','This','That','What','Where','Which'
+  ]);
   const seen = new Set();
   const out = [];
   for (const m of matches) {
-    if (ignore.has(m) || seen.has(m)) continue;
+    const first = m.split(/\s+/)[0];
+    if (ignore.has(m) || ignore.has(first) || STOP_WORDS.has(m.toLowerCase()) || seen.has(m)) continue;
     seen.add(m);
     out.push(m);
     if (out.length >= 6) break;
@@ -53,7 +62,7 @@ export function extractEntities(text) {
 
 export function summarizeSelection(text, mode = 'summary') {
   const raw = String(text || '').replace(/\s+/g, ' ').trim();
-  if (!raw) return { title: 'No Text', html: '<p>Circle any words or passage on the page to inspect them.</p>' };
+  if (!raw) return { title: 'No Text', html: '<p>Circle any words or passage on the page to inspect them.</p>', entities: [], sentenceCount: 0 };
   const wordCount = raw.split(/\s+/).filter(Boolean).length;
   const sentences = raw.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter((s) => s.length > 14);
   if (!sentences.length) sentences.push(raw);
@@ -68,19 +77,24 @@ export function summarizeSelection(text, mode = 'summary') {
     return { text: s, idx, score };
   });
 
-  const top = scored.slice().sort((a, b) => b.score - a.score).slice(0, Math.min(4, sentences.length)).sort((a, b) => a.idx - b.idx);
+  const maxPts = Math.min(4, sentences.length);
+  const top = scored.slice().sort((a, b) => b.score - a.score).slice(0, maxPts).sort((a, b) => a.idx - b.idx);
   const entities = extractEntities(raw);
 
   if (mode === 'keys') {
     const items = top.map((item) => `<li style="margin-bottom:6px;">${escapeHtml(item.text)}</li>`).join('');
     return {
       meta: `${wordCount} words · Key takeaways`,
-      html: `<ul style="margin:0; padding-left:18px;">${items}</ul>${entities.length ? `<div style="margin-top:10px; font-family:var(--font-mono); font-size:10.5px; color:var(--r-muted);">ENTITIES: ${escapeHtml(entities.join(' · '))}</div>` : ''}`
+      entities,
+      sentenceCount: sentences.length,
+      html: `<ul style="margin:0; padding-left:18px;">${items}</ul>${entities.length ? `<div style="margin-top:10px; font-family:var(--font-mono); font-size:10.5px; color:var(--r-muted);">NAMES &amp; PLACES: ${escapeHtml(entities.join(' · '))}</div>` : ''}`
     };
   }
 
   return {
     meta: `${wordCount} words · ~${Math.max(1, Math.round(wordCount / 220))} min read`,
+    entities,
+    sentenceCount: sentences.length,
     html: `<p style="margin:0;">${escapeHtml(top.map((t) => t.text).join(' '))}</p>`
   };
 }

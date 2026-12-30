@@ -1217,7 +1217,7 @@ import { PdfEngine } from './pdf-engine.js';
   /* ===================================================================
      CRYSTAL-CLEAR CIRCLE SEARCH (3 simple tabs)
   =================================================================== */
-  const renderLensTabContent = async (tab) => {
+  const renderLensTabContent = async (tab, overrideQuery = null) => {
     state.activeLensTab = tab;
     document.querySelectorAll('[data-ls-tab]').forEach((b) => b.classList.toggle('is-active', b.dataset.lsTab === tab));
     const text = $('ls-text').value.trim();
@@ -1226,7 +1226,17 @@ import { PdfEngine } from './pdf-engine.js';
     if (tab === 'summary') {
       const s = summarizeSelection(text, 'summary');
       const k = summarizeSelection(text, 'keys');
-      body.innerHTML = `<div class="dict-section-label">${esc(s.meta)}</div>${s.html}<div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--r-border);"><div class="dict-section-label">Main Points</div>${k.html}</div>`;
+      const entityRow = s.entities?.length
+        ? `<div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--r-border);">
+             <div class="dict-section-label" style="margin-bottom:6px;">Names &amp; Places</div>
+             <div style="display:flex; flex-wrap:wrap; gap:6px;">${s.entities.map((en) => `<button type="button" class="lens-word-chip" data-lens-wiki="${esc(en)}">${esc(en)}</button>`).join('')}</div>
+           </div>`
+        : '';
+      const showPoints = s.sentenceCount >= 4 || (s.sentenceCount >= 2 && text.length > 320);
+      const pointsBlock = showPoints
+        ? `<div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--r-border);"><div class="dict-section-label">Main Points</div>${k.html}</div>`
+        : '';
+      body.innerHTML = `<div class="dict-section-label">${esc(s.meta)}</div>${s.html}${pointsBlock}${entityRow}`;
     } else if (tab === 'words') {
       const kws = extractKeywords(text, 12);
       body.innerHTML = kws.length
@@ -1235,7 +1245,7 @@ import { PdfEngine } from './pdf-engine.js';
         : '<p style="margin:0; color:var(--r-muted);">Circle a longer sentence to pull out key words.</p>';
     } else if (tab === 'wiki') {
       const entities = extractEntities(text);
-      const query = entities[0] || extractKeywords(text, 1)[0] || text.slice(0, 40);
+      const query = overrideQuery || entities[0] || extractKeywords(text, 1)[0] || text.slice(0, 40);
       body.innerHTML = `<p style="margin:0; color:var(--r-muted);">Checking background info for “${esc(query)}”…</p>`;
       const wiki = await lookupWikipedia(query);
       if (state.activeLensTab !== 'wiki') return;
@@ -1369,6 +1379,9 @@ import { PdfEngine } from './pdf-engine.js';
 
     const lensDef = t.closest('[data-lens-define]');
     if (lensDef) { openDictCard(lensDef.dataset.lensDefine, null); return; }
+
+    const lensWiki = t.closest('[data-lens-wiki]');
+    if (lensWiki) { renderLensTabContent('wiki', lensWiki.dataset.lensWiki); return; }
 
     const speakBtn = t.closest('[data-speak-word]');
     if (speakBtn) { speakWord(speakBtn.dataset.speakWord, speakBtn.dataset.speakAudio || ''); return; }
