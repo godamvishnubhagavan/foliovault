@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FolioVault — Archival Digital Library &amp; Smart PDF Reader</title>
-  <meta name="description" content="A fine-press digital library and streaming PDF reader built for large books, featuring instant full-text search, tap dictionary with audio, and freehand Circle Search." />
+  <title>FolioVault — Free Classic Library &amp; Smart PDF Reader</title>
+  <meta name="description" content="Read 25 public-domain classics or drop in your own large PDFs. Features instant streaming, auto-search, tap dictionary with audio, and freehand Circle Search." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%238c2635'/%3E%3Cpath d='M10 13.5C13.5 11.8 17 12.2 20 14.5C23 12.2 26.5 11.8 30 13.5V27.5C26.5 25.8 23 26.2 20 28.5C17 26.2 13.5 25.8 10 27.5V13.5Z' fill='none' stroke='%23faf7f2' stroke-width='2' stroke-linejoin='round'/%3E%3Cline x1='20' y1='14.5' x2='20' y2='28.5' stroke='%23d9a45b' stroke-width='2'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -12,14 +12,25 @@
   <link rel="stylesheet" href="css/tokens.css" />
   <link rel="stylesheet" href="css/styles.css" />
   <link rel="stylesheet" href="css/reader.css" />
+  <link rel="stylesheet" href="css/animations.css" />
   <script src="vendor/pdf.min.js" defer></script>
 </head>
 <body>
+  <!-- Scroll progress line -->
+  <div id="scroll-progress" class="scroll-progress" aria-hidden="true"></div>
+
+  <!-- Living subtle ambient backdrop -->
+  <div class="ambient-backdrop" aria-hidden="true">
+    <div class="ambient-wash ambient-wash-1"></div>
+    <div class="ambient-wash ambient-wash-2"></div>
+    <div class="ambient-wash ambient-wash-3"></div>
+  </div>
+
   <!-- Hidden global PDF file picker -->
   <input type="file" id="pdf-file-input" accept="application/pdf,.pdf" class="hidden" />
 
   <!-- =====================================================================
-       STICKY HEADER
+       CLEAN SIMPLIFIED HEADER
   ===================================================================== -->
   <header class="site-header">
     <div class="container header-inner">
@@ -32,46 +43,15 @@
         </svg>
         <span>
           <span class="brand-wordmark">Folio<span>Vault</span></span>
-          <span class="brand-sub">Archival Edition</span>
+          <span class="brand-sub">Smart Reader</span>
         </span>
       </button>
 
       <nav class="desk-nav" aria-label="Primary">
         <button type="button" data-nav="ebooks" class="nav-tab active">Books</button>
-
-        <div class="study-drop-holder" id="desk-study-dropdown">
-          <button type="button" data-nav="study" class="nav-tab">
-            Study
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>
-          </button>
-          <div class="study-drop-menu" role="menu">
-            <button type="button" data-study-pick="All" class="drop-item">
-              <div><div class="drop-item-title">All Study Volumes</div><div class="drop-item-sub">Complete academic archive</div></div>
-              <span class="badge badge-neutral">8</span>
-            </button>
-            <button type="button" data-study-pick="Class 12" class="drop-item">
-              <div><div class="drop-item-title">Class 12</div><div class="drop-item-sub">Physics &amp; Organic Chemistry</div></div>
-              <span class="badge badge-neutral">XII</span>
-            </button>
-            <button type="button" data-study-pick="Engineering" class="drop-item">
-              <div><div class="drop-item-title">Engineering</div><div class="drop-item-sub">Algorithms &amp; VLSI Circuits</div></div>
-              <span class="badge badge-neutral">ENG</span>
-            </button>
-            <button type="button" data-study-pick="Medicine" class="drop-item">
-              <div><div class="drop-item-title">Medicine</div><div class="drop-item-sub">Anatomy &amp; Physiology</div></div>
-              <span class="badge badge-neutral">MED</span>
-            </button>
-            <button type="button" data-study-pick="Exam Essentials" class="drop-item">
-              <div><div class="drop-item-title">Exam Essentials</div><div class="drop-item-sub">Memory Systems &amp; Aptitude</div></div>
-              <span class="badge badge-neutral">PREP</span>
-            </button>
-          </div>
-        </div>
-
-        <button type="button" data-nav="manga" class="nav-tab">Manga</button>
-        <button type="button" data-nav="channels" class="nav-tab">Channels</button>
+        <button type="button" data-nav="study" class="nav-tab">Study &amp; Manga</button>
         <button type="button" data-nav="library" class="nav-tab">
-          Library <span id="library-badge" class="nav-count">0</span>
+          My Shelf <span id="library-badge" class="nav-count">0</span>
         </button>
       </nav>
 
@@ -80,23 +60,20 @@
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--ink-muted)" stroke-width="2" aria-hidden="true">
             <circle cx="11" cy="11" r="7" /><path stroke-linecap="round" d="M20 20l-4-4" />
           </svg>
-          <input type="text" id="global-search-input" placeholder="Search books, authors, words…" autocomplete="off" />
+          <input type="text" id="global-search-input" placeholder="Find a book or author…" autocomplete="off" />
           <button type="button" id="global-search-clear" class="btn-ghost btn-sm hidden" style="padding:2px 6px;">&times;</button>
         </div>
         <div id="global-search-results" class="search-dropdown hidden"></div>
       </div>
 
       <div class="header-actions">
-        <button type="button" id="header-open-pdf-btn" class="btn btn-primary btn-sm" title="Open or upload any PDF book">
+        <button type="button" id="header-open-pdf-btn" class="btn btn-primary btn-sm" title="Open any PDF from your device">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
           <span>Add PDF</span>
         </button>
-        <button type="button" id="theme-toggle-btn" class="btn-icon" title="Toggle light / dark theme" aria-label="Toggle theme">
+        <button type="button" id="theme-toggle-btn" class="btn-icon" title="Switch Light / Dark mode" aria-label="Toggle theme">
           <svg id="theme-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
           <svg id="theme-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" class="hidden"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
-        </button>
-        <button type="button" id="gmail-signin-btn" class="btn btn-secondary btn-sm hide-mobile">
-          <span id="gmail-btn-text">Sign in</span>
         </button>
       </div>
     </div>
@@ -106,39 +83,31 @@
        MAIN VIEWS
   ===================================================================== -->
   <main class="container">
-    <!-- VIEW 1: BOOKS / HOME -->
-    <section id="view-ebooks">
+    <!-- VIEW 1: BOOKS -->
+    <section id="view-ebooks" class="view-enter">
       <div class="hero">
         <div>
-          <div class="hero-kicker">Archival Library &bull; Streaming PDF Reader</div>
-          <h1 class="hero-title">Books worth keeping, <em>read effortlessly.</em></h1>
-          <p class="hero-lead">
-            Open full-length PDFs of any size with instant byte-range streaming. Tap any word for its live definition and pronunciation, search across hundreds of pages in seconds, or circle passages with Circle Search.
+          <div class="hero-kicker hero-anim-1">Free Classic Library &bull; Smart PDF Reader</div>
+          <h1 class="hero-title hero-anim-2">Read any book, <em>understand every word.</em></h1>
+          <p class="hero-lead hero-anim-3">
+            Explore 25 free classics or drop in your own large PDFs. Tap any word to hear and learn its meaning, circle any sentence to explain it, or search an entire book in seconds.
           </p>
-          <div class="hero-cta-row">
+          <div class="hero-cta-row hero-anim-4">
             <button type="button" id="hero-read-btn" class="btn btn-primary">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 5.5C5.5 4 9 4.5 12 6.8 15 4.5 18.5 4 22 5.5v13c-3.5-1.5-7-1-10 1.3-3-2.3-6.5-2.8-10-1.3v-13z"/><line x1="12" y1="6.8" x2="12" y2="19.8"/></svg>
-              Read Red House Mystery
+              Start Reading
             </button>
             <button type="button" id="hero-upload-btn" class="btn btn-secondary">Open Your PDF</button>
-            <button type="button" id="hero-inspect-btn" class="btn btn-ghost">Inspect 360&deg;</button>
-          </div>
-
-          <div class="hero-telemetry">
-            <div class="hero-telemetry-top">
-              <span id="hero-face-label" class="hero-telemetry-label">Front Cover &bull; Edition Overview</span>
-              <span id="hero-code-badge" class="hero-telemetry-code">PG-1872 &bull; 106 pp PDF</span>
-            </div>
-            <p id="hero-face-desc" class="hero-telemetry-text">
-              A. A. Milne’s classic locked-room country house detective mystery set at the Red House in Sussex. Full 106-page PDF included.
-            </p>
+            <button type="button" id="hero-inspect-btn" class="btn btn-ghost">Spin 3D Cover</button>
           </div>
         </div>
 
         <div class="hero-stage">
           <div class="hero-stage-plinth">
-            <div class="book-scene" style="--bw: 198px; --bh: 286px; --bt: 38px;">
-              <div id="hero-book-3d" class="book-3d" aria-label="Interactive 3D hardcover book"></div>
+            <div class="hero-float-wrap" id="hero-float-wrap">
+              <div class="book-scene" style="--bw: 200px; --bh: 290px; --bt: 38px;">
+                <div id="hero-book-3d" class="book-3d" aria-label="Interactive 3D hardcover book"></div>
+              </div>
             </div>
             <div class="book-floor-shadow"></div>
           </div>
@@ -148,160 +117,128 @@
             <button type="button" data-hero-angle="spine" class="chip">Spine</button>
             <button type="button" data-hero-angle="pages" class="chip">Pages</button>
             <button type="button" data-hero-angle="back" class="chip">Back</button>
-            <button type="button" id="hero-spin-btn" class="chip">Spin</button>
+            <button type="button" id="hero-spin-btn" class="chip">Auto-Spin</button>
           </div>
-          <p class="stage-hint">Drag hardcover to rotate &bull; Full 106-page PDF ready</p>
+          <p class="stage-hint">Drag cover to rotate &bull; Featured: The Red House Mystery</p>
         </div>
       </div>
 
-      <!-- Clean Metrics Ribbon -->
+      <!-- Animated Metrics Ribbon -->
       <div class="metrics-ribbon">
-        <div class="metric-item"><span class="metric-value" id="stat-total-pdfs">25</span><span class="metric-label">Full-PDF Classics</span></div>
-        <div class="metric-item"><span class="metric-value" id="stat-total-pages">4,136</span><span class="metric-label">Searchable Pages</span></div>
-        <div class="metric-item"><span class="metric-value">8</span><span class="metric-label">Study Volumes</span></div>
-        <div class="metric-item"><span class="metric-value">500MB+</span><span class="metric-label">Streaming PDF Limit</span></div>
-        <div class="metric-item"><span class="metric-value" id="stat-saved-words">0</span><span class="metric-label">Saved Words</span></div>
+        <div class="metric-item"><span class="metric-value" id="stat-total-pdfs" data-count-target="25">0</span><span class="metric-label">Full-PDF Classics</span></div>
+        <div class="metric-item"><span class="metric-value" id="stat-total-pages" data-count-target="4136">0</span><span class="metric-label">Searchable Pages</span></div>
+        <div class="metric-item"><span class="metric-value" id="stat-saved-words" data-count-target="0">0</span><span class="metric-label">Saved Words</span></div>
+        <div class="metric-item"><span class="metric-value" id="stat-saved-notes" data-count-target="0">0</span><span class="metric-label">Highlights</span></div>
       </div>
 
-      <!-- Direct PDF Drop Banner -->
-      <div class="drop-banner" id="inline-dropzone">
-        <div class="drop-banner-info">
-          <h3>Bring your own books</h3>
-          <p>Drop any PDF here or click to browse. Huge textbooks load page-by-page without stalling your browser and save locally in IndexedDB.</p>
-        </div>
-        <div style="display:flex; gap:8px; align-items:center;">
-          <button type="button" id="dropzone-browse-btn" class="btn btn-primary btn-sm">Choose PDF File</button>
-          <button type="button" data-nav="library" class="btn btn-secondary btn-sm">My Shelf</button>
-        </div>
-      </div>
-
-      <!-- Catalog Shelf -->
+      <!-- Catalog Shelf with Animated Genre Pills -->
       <div class="section-block">
-        <div class="section-header">
+        <div class="section-header" style="margin-bottom:16px; border-bottom:none; padding-bottom:0;">
           <div>
-            <span class="section-kicker">Public-Domain Collector Shelf</span>
-            <h2 class="section-title">Literary Classics &amp; Community Releases</h2>
-            <p class="section-sub">25 copyright-free masterpieces ready to stream, search across every page, tap for definitions, and explore with Circle Search.</p>
+            <span class="section-kicker">Browse Shelf</span>
+            <h2 class="section-title">Free Public-Domain Books</h2>
           </div>
           <div class="filter-bar">
-            <input type="text" id="ebooks-filter-input" class="fv-input" placeholder="Filter title or author…" style="width:200px;" />
-            <select id="ebooks-filter-select" class="fv-select" aria-label="Filter ebooks">
-              <option value="all">All Books</option>
-              <option value="Famous Writers">All Classics (25)</option>
-              <option value="genre:mystery">Mystery &amp; Detective</option>
-              <option value="genre:gothic">Gothic &amp; Horror</option>
-              <option value="genre:scifi">Sci-Fi &amp; Adventure</option>
-              <option value="genre:fiction">Fiction &amp; Romance</option>
-              <option value="genre:poetry">Poetry</option>
-              <option value="uploaded">My Uploaded PDFs</option>
-              <option value="custom">Creator Releases</option>
-            </select>
+            <input type="text" id="ebooks-filter-input" class="fv-input" placeholder="Filter by title or author…" style="width:220px;" />
           </div>
         </div>
+
+        <div class="genre-pills-bar" role="tablist" aria-label="Filter by genre">
+          <button type="button" data-genre-pill="all" class="genre-pill is-active">All Books (25)</button>
+          <button type="button" data-genre-pill="genre:mystery" class="genre-pill">Mystery</button>
+          <button type="button" data-genre-pill="genre:gothic" class="genre-pill">Gothic &amp; Horror</button>
+          <button type="button" data-genre-pill="genre:scifi" class="genre-pill">Sci-Fi &amp; Adventure</button>
+          <button type="button" data-genre-pill="genre:fiction" class="genre-pill">Fiction &amp; Romance</button>
+          <button type="button" data-genre-pill="genre:poetry" class="genre-pill">Poetry</button>
+          <button type="button" data-genre-pill="uploaded" class="genre-pill">My Uploaded PDFs</button>
+        </div>
+
         <div id="ebooks-grid" class="books-grid"></div>
       </div>
     </section>
 
-    <!-- VIEW 2: STUDY VAULT -->
+    <!-- VIEW 2: STUDY & MANGA (Combined & Simple) -->
     <section id="view-study" class="hidden">
       <div class="section-header">
         <div>
-          <span class="section-kicker">Academic Archive</span>
-          <h2 class="section-title">Study &amp; Reference Wing</h2>
-          <p class="section-sub">Structured textbooks, engineering manuals, medical references, and exam strategy guides across four tracks.</p>
+          <span class="section-kicker">Study &amp; Visual Library</span>
+          <h2 class="section-title">Study Notes &amp; Manga Gallery</h2>
+          <p class="section-sub">Quick-read chapter previews across academic tracks alongside illustrated collector manga volumes.</p>
         </div>
-        <div class="filter-bar">
-          <span id="study-count-label" class="badge badge-neutral">8 Volumes</span>
-          <input type="text" id="study-filter-input" class="fv-input" placeholder="Filter subject or author…" style="width:220px;" />
-        </div>
+        <input type="text" id="study-filter-input" class="fv-input" placeholder="Filter subject or title…" style="width:220px;" />
       </div>
-      <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:26px;">
-        <button type="button" data-study-tab="All" class="chip is-active">All Study</button>
-        <button type="button" data-study-tab="Class 12" class="chip">Class 12</button>
-        <button type="button" data-study-tab="Engineering" class="chip">Engineering</button>
-        <button type="button" data-study-tab="Medicine" class="chip">Medicine</button>
-        <button type="button" data-study-tab="Exam Essentials" class="chip">Exam Essentials</button>
+
+      <div class="genre-pills-bar" role="tablist" aria-label="Filter study track">
+        <button type="button" data-study-tab="All" class="genre-pill is-active">All Study (8)</button>
+        <button type="button" data-study-tab="Class 12" class="genre-pill">Class 12</button>
+        <button type="button" data-study-tab="Engineering" class="genre-pill">Engineering</button>
+        <button type="button" data-study-tab="Medicine" class="genre-pill">Medicine</button>
+        <button type="button" data-study-tab="Exam Essentials" class="genre-pill">Exam Prep</button>
       </div>
       <div id="study-grid" class="books-grid"></div>
-    </section>
 
-    <!-- VIEW 3: MANGA -->
-    <section id="view-manga" class="hidden">
-      <div class="section-header">
-        <div>
-          <span class="section-kicker">Tankōbon Gallery</span>
-          <h2 class="section-title">Manga &amp; Visual Chronicles</h2>
-          <p class="section-sub">Collector sumi-e &amp; gouache gallery plates alongside four curated volume editions.</p>
+      <div class="section-block" style="margin-top:52px;">
+        <div class="section-header">
+          <div>
+            <span class="section-kicker">Collector Plates</span>
+            <h2 class="section-title">Manga Showcase</h2>
+          </div>
+          <span class="badge badge-neutral">4 Volumes</span>
         </div>
-        <span class="badge badge-neutral">4 Volumes</span>
-      </div>
-
-      <div class="plates-grid">
-        <figure class="plate-frame">
-          <img src="assets/plate-crimson.jpg" alt="Crimson Moon collector manga illustration" />
-          <figcaption class="plate-caption">
-            <span class="plate-caption-title">Crimson Horizon</span>
-            <span class="plate-caption-meta">Collector Plate I &bull; Sumi-e</span>
-          </figcaption>
-        </figure>
-        <figure class="plate-frame">
-          <img src="assets/plate-kyoto.jpg" alt="Neo-Kyoto observatory collector illustration" />
-          <figcaption class="plate-caption">
-            <span class="plate-caption-title">Fifth Observatory</span>
-            <span class="plate-caption-meta">Collector Plate II &bull; Gouache</span>
-          </figcaption>
-        </figure>
-      </div>
-
-      <div class="section-block">
-        <h3 class="section-title" style="font-size:1.5rem; margin-bottom:20px;">Available Volumes</h3>
+        <div class="plates-grid" style="margin-bottom:28px;">
+          <figure class="plate-frame reveal-item">
+            <img src="assets/plate-crimson.jpg" alt="Crimson Moon collector manga illustration" />
+            <figcaption class="plate-caption">
+              <span class="plate-caption-title">Crimson Horizon</span>
+              <span class="plate-caption-meta">Sumi-e Edition</span>
+            </figcaption>
+          </figure>
+          <figure class="plate-frame reveal-item">
+            <img src="assets/plate-kyoto.jpg" alt="Neo-Kyoto observatory collector illustration" />
+            <figcaption class="plate-caption">
+              <span class="plate-caption-title">Fifth Observatory</span>
+              <span class="plate-caption-meta">Gouache Edition</span>
+            </figcaption>
+          </figure>
+        </div>
         <div id="manga-grid" class="books-grid"></div>
       </div>
     </section>
 
-    <!-- VIEW 4: CHANNELS -->
-    <section id="view-channels" class="hidden">
-      <div class="section-header">
-        <div>
-          <span class="section-kicker">Creator Ecosystem</span>
-          <h2 class="section-title">Channels &amp; Independent Presses</h2>
-          <p class="section-sub">Explore curated shelves from independent authors and educators, or launch your own channel.</p>
-        </div>
-        <button type="button" id="channels-launch-btn" class="btn btn-primary">+ Create / Manage Channel</button>
-      </div>
-      <div id="channel-detail-box" class="channel-detail-banner hidden"></div>
-      <div id="channels-grid" class="channels-grid"></div>
-    </section>
-
-    <!-- VIEW 5: MY LIBRARY -->
+    <!-- VIEW 3: MY SHELF -->
     <section id="view-library" class="hidden">
       <div class="section-header">
         <div>
-          <span class="section-kicker">Personal Vault</span>
-          <h2 class="section-title">My Library</h2>
-          <p class="section-sub">Your reading progress, uploaded PDFs, saved vocabulary words, and circled highlights stay right in your browser.</p>
+          <span class="section-kicker">Saved Locally in Your Browser</span>
+          <h2 class="section-title">My Shelf</h2>
+          <p class="section-sub">Your reading progress, uploaded PDFs, saved vocabulary words, and highlighted quotes.</p>
         </div>
-        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
-          <div class="seg-tabs" role="tablist">
-            <button type="button" data-lib-tab="books" class="seg-tab is-active" role="tab">Shelf</button>
-            <button type="button" data-lib-tab="words" class="seg-tab" role="tab">Words</button>
-            <button type="button" data-lib-tab="notes" class="seg-tab" role="tab">Highlights</button>
-          </div>
-          <button type="button" id="lib-upload-btn" class="btn btn-primary btn-sm">+ Add PDF</button>
+        <div class="seg-tabs" role="tablist">
+          <button type="button" data-lib-tab="books" class="seg-tab is-active" role="tab">Books</button>
+          <button type="button" data-lib-tab="words" class="seg-tab" role="tab">Saved Words</button>
+          <button type="button" data-lib-tab="notes" class="seg-tab" role="tab">Highlights</button>
         </div>
+      </div>
+
+      <div class="shelf-upload-bar" id="shelf-dropzone">
+        <div>
+          <div style="font-weight:600; font-size:14.5px;">Have your own PDF book?</div>
+          <div style="font-size:13px; color:var(--ink-secondary);">Drop it anywhere on this page or choose a file. Even huge 500 MB+ books stream smoothly without failing.</div>
+        </div>
+        <button type="button" id="lib-upload-btn" class="btn btn-primary btn-sm">+ Add PDF Book</button>
       </div>
 
       <!-- Books Subview -->
       <div id="lib-panel-books">
         <div style="display:flex; justify-content:flex-end; margin-bottom:14px;">
-          <button type="button" id="clear-library-btn" class="btn btn-ghost btn-sm">Clear Reading History</button>
+          <button type="button" id="clear-library-btn" class="btn btn-ghost btn-sm">Clear History</button>
         </div>
         <div id="library-empty" class="empty-state">
-          <h3>Your shelf is waiting</h3>
-          <p>Open any book from the catalog or drop in your own PDF files. Reading progress and bookmarks sync here automatically.</p>
+          <h3>Nothing saved yet</h3>
+          <p>Open any book from the shelf or add a PDF from your device. Your exact page and bookmarks appear here automatically.</p>
           <div style="display:flex; flex-wrap:wrap; gap:10px; justify-content:center;">
-            <button type="button" id="empty-upload-btn" class="btn btn-primary">Upload a PDF Book</button>
-            <button type="button" data-nav="ebooks" class="btn btn-secondary">Browse Classics</button>
+            <button type="button" id="empty-upload-btn" class="btn btn-primary">Add PDF</button>
+            <button type="button" data-nav="ebooks" class="btn btn-secondary">Browse Books</button>
           </div>
         </div>
         <div id="library-grid" class="books-grid"></div>
@@ -310,11 +247,11 @@
       <!-- Words Subview -->
       <div id="lib-panel-words" class="hidden">
         <div style="display:flex; justify-content:flex-end; margin-bottom:14px;">
-          <button type="button" id="export-vocab-btn" class="btn btn-secondary btn-sm">Export Wordbook (CSV)</button>
+          <button type="button" id="export-vocab-btn" class="btn btn-secondary btn-sm">Download Word List (CSV)</button>
         </div>
         <div id="vocab-empty" class="empty-state">
           <h3>No saved words yet</h3>
-          <p>Tap any unfamiliar word while reading a PDF or book and click <strong>Save</strong> to build your personal vocabulary list.</p>
+          <p>While reading, <strong>tap any word</strong> and click <strong>Save</strong> to remember it here.</p>
         </div>
         <div id="vocab-grid" class="vocab-grid"></div>
       </div>
@@ -322,123 +259,83 @@
       <!-- Highlights Subview -->
       <div id="lib-panel-notes" class="hidden">
         <div style="display:flex; justify-content:flex-end; margin-bottom:14px;">
-          <button type="button" id="export-notes-btn" class="btn btn-secondary btn-sm">Export Highlights (MD)</button>
+          <button type="button" id="export-notes-btn" class="btn btn-secondary btn-sm">Download Highlights (MD)</button>
         </div>
         <div id="notes-empty" class="empty-state">
-          <h3>No highlights saved yet</h3>
-          <p>Use <strong>Circle Search</strong> inside the reader to circle any paragraph and save it as a highlight linked to its exact page.</p>
+          <h3>No highlights yet</h3>
+          <p>Use <strong>Circle Search</strong> inside the reader to loop around a sentence and click <strong>Save Note</strong>.</p>
         </div>
         <div id="notes-grid" class="vocab-grid"></div>
       </div>
     </section>
   </main>
 
-  <!-- =====================================================================
-       FOOTER
-  ===================================================================== -->
+  <!-- Minimal Clean Footer -->
   <footer class="site-footer">
     <div class="container footer-grid">
       <div>
-        <div class="brand-wordmark" style="font-size:1.3rem;">Folio<span>Vault</span></div>
-        <p class="font-serif" style="color:var(--ink-secondary); max-width:46ch; margin:10px 0 18px;">
-          Archival digital library and streaming PDF reader crafted for smooth reading of large books, instant tap dictionary lookup, and freehand Circle Search.
+        <div class="brand-wordmark" style="font-size:1.25rem;">Folio<span>Vault</span></div>
+        <p class="font-serif" style="color:var(--ink-secondary); max-width:50ch; margin:8px 0 0; font-size:1rem;">
+          Free streaming PDF reader with 25 public-domain classics. Your uploads, saved words, and highlights stay private in your browser.
         </p>
-        <div style="display:flex; flex-wrap:wrap; gap:8px;">
-          <button type="button" id="open-support-btn" class="btn btn-secondary btn-sm">Request a Book / Support</button>
-          <button type="button" id="open-channel-modal-btn" class="btn btn-ghost btn-sm">Creator Studio</button>
-        </div>
       </div>
-      <div>
-        <span class="section-kicker">Official Support Desk</span>
-        <div class="contact-row">
-          <div class="contact-pill">
-            <div>
-              <div class="form-label" style="margin:0;">Email</div>
-              <a href="mailto:folio29@gmail.com" class="font-mono" style="font-size:13px; font-weight:600; text-decoration:none; color:var(--ink);">folio29@gmail.com</a>
-            </div>
-            <button type="button" data-copy="folio29@gmail.com" class="chip">Copy</button>
+      <div class="contact-row" style="margin-top:0;">
+        <div class="contact-pill">
+          <div>
+            <div class="form-label" style="margin:0;">Contact</div>
+            <a href="mailto:folio29@gmail.com" class="font-mono" style="font-size:12.5px; font-weight:600; text-decoration:none; color:var(--ink);">folio29@gmail.com</a>
           </div>
-          <div class="contact-pill">
-            <div>
-              <div class="form-label" style="margin:0;">Instagram</div>
-              <a href="https://instagram.com/foliovault_29" target="_blank" rel="noopener noreferrer" class="font-mono" style="font-size:13px; font-weight:600; text-decoration:none; color:var(--ink);">@foliovault_29</a>
-            </div>
-            <button type="button" data-copy="@foliovault_29" class="chip">Copy</button>
+          <button type="button" data-copy="folio29@gmail.com" class="chip">Copy</button>
+        </div>
+        <div class="contact-pill">
+          <div>
+            <div class="form-label" style="margin:0;">Instagram</div>
+            <a href="https://instagram.com/foliovault_29" target="_blank" rel="noopener noreferrer" class="font-mono" style="font-size:12.5px; font-weight:600; text-decoration:none; color:var(--ink);">@foliovault_29</a>
           </div>
+          <button type="button" data-copy="@foliovault_29" class="chip">Copy</button>
         </div>
       </div>
     </div>
   </footer>
 
-  <!-- Mobile Bottom Navigation -->
+  <!-- Mobile Bottom Navigation (3 crisp tabs) -->
   <nav class="mobile-nav" aria-label="Mobile Navigation">
     <button type="button" data-nav="ebooks" class="mob-tab active">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>
       Books
     </button>
-    <button type="button" id="mob-study-btn" class="mob-tab">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
-      Study
-    </button>
-    <button type="button" data-nav="manga" class="mob-tab">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 10h18M10 10v11"/></svg>
-      Manga
-    </button>
-    <button type="button" data-nav="channels" class="mob-tab">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 14.5-4 16 0"/></svg>
-      Channels
+    <button type="button" data-nav="study" class="mob-tab">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+      Study &amp; Manga
     </button>
     <button type="button" data-nav="library" class="mob-tab">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z"/></svg>
-      Library
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z"/></svg>
+      My Shelf
     </button>
   </nav>
 
   <!-- Global Drag & Drop Overlay -->
   <div id="global-drop-overlay" class="global-drop-overlay hidden">
     <div class="global-drop-box">
-      <div class="section-kicker" style="margin-bottom:8px;">Streaming Import</div>
-      <h3 class="font-display" style="font-size:1.7rem; margin:0 0 10px;">Drop PDF to read</h3>
-      <p style="margin:0; color:var(--ink-secondary); font-size:14px;">Supports large books &amp; textbooks smoothly via chunked range streaming.</p>
+      <div class="section-kicker" style="margin-bottom:8px;">Ready to read</div>
+      <h3 class="font-display" style="font-size:1.75rem; margin:0 0 10px;">Drop your PDF here</h3>
+      <p style="margin:0; color:var(--ink-secondary); font-size:14px;">Opens instantly — even large 500 MB+ books stream smoothly page by page.</p>
     </div>
   </div>
 
-  <!-- =====================================================================
-       MODALS
-  ===================================================================== -->
-  <div id="mob-study-modal" class="modal-mask hidden" style="align-items:flex-end;">
-    <div class="modal-panel sm">
-      <div class="modal-head">
-        <div>
-          <span class="section-kicker" style="margin:0;">Academic Tracks</span>
-          <h3 class="font-display" style="margin:4px 0 0;">Select Study Stream</h3>
-        </div>
-        <button type="button" data-close-modal="mob-study-modal" class="btn btn-ghost btn-sm">Close</button>
-      </div>
-      <div class="form-stack">
-        <button type="button" data-study-pick="All" class="drop-item" style="background:var(--bg-page-subtle);">All Study Volumes</button>
-        <button type="button" data-study-pick="Class 12" class="drop-item" style="background:var(--bg-page-subtle);">Class 12</button>
-        <button type="button" data-study-pick="Engineering" class="drop-item" style="background:var(--bg-page-subtle);">Engineering</button>
-        <button type="button" data-study-pick="Medicine" class="drop-item" style="background:var(--bg-page-subtle);">Medicine</button>
-        <button type="button" data-study-pick="Exam Essentials" class="drop-item" style="background:var(--bg-page-subtle);">Exam Essentials</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- 360° Hardcover Studio -->
+  <!-- 360° 3D Cover Modal -->
   <div id="studio-modal" class="modal-mask hidden">
     <div class="modal-panel">
       <div class="modal-head">
         <div>
-          <span id="studio-kicker" class="section-kicker" style="margin:0;">360&deg; Hardcover Studio</span>
-          <h3 id="studio-title" class="font-display" style="font-size:1.5rem; margin:4px 0 2px;">Book Title</h3>
+          <h3 id="studio-title" class="font-display" style="font-size:1.55rem; margin:0 0 2px;">Book Title</h3>
           <p id="studio-author" class="font-serif" style="font-style:italic; color:var(--ink-secondary); margin:0;">Author</p>
         </div>
         <button type="button" data-close-modal="studio-modal" class="btn-icon" aria-label="Close">&times;</button>
       </div>
       <div class="studio-layout">
         <div class="studio-stage">
-          <div id="studio-zoom-box" style="transition:transform 0.14s ease;">
+          <div id="studio-zoom-box" style="transition:transform 0.16s ease;">
             <div class="book-scene" style="--bw: 184px; --bh: 268px; --bt: 38px;">
               <div id="studio-book-3d" class="book-3d"></div>
             </div>
@@ -452,148 +349,35 @@
         </div>
         <div class="form-stack">
           <div class="form-card">
-            <div id="studio-face-label" class="hero-telemetry-label" style="margin-bottom:6px;">Front Cover</div>
-            <p id="studio-face-desc" class="font-serif" style="margin:0; font-size:1.02rem; line-height:1.55; color:var(--ink-secondary);"></p>
+            <div id="studio-face-label" class="hero-telemetry-label" style="margin-bottom:6px;">About this book</div>
+            <p id="studio-face-desc" class="font-serif" style="margin:0; font-size:1.05rem; line-height:1.55; color:var(--ink-secondary);"></p>
           </div>
           <div class="form-grid-2">
-            <button type="button" data-studio-angle="front" class="chip">Front Cover</button>
-            <button type="button" data-studio-angle="pages" class="chip">Page Block</button>
-            <button type="button" data-studio-angle="back" class="chip">Back &amp; MRP</button>
+            <button type="button" data-studio-angle="front" class="chip">Front</button>
+            <button type="button" data-studio-angle="pages" class="chip">Pages</button>
+            <button type="button" data-studio-angle="back" class="chip">Back</button>
             <button type="button" data-studio-angle="spine" class="chip">Spine</button>
           </div>
-          <button type="button" id="studio-read-now-btn" class="btn btn-primary" style="width:100%; padding:12px;">Open in Reader</button>
+          <button type="button" id="studio-read-now-btn" class="btn btn-primary" style="width:100%; padding:13px;">Read Now</button>
         </div>
       </div>
-    </div>
-  </div>
-
-  <!-- Gmail Sign In Modal -->
-  <div id="gmail-modal" class="modal-mask hidden">
-    <div class="modal-panel sm">
-      <div class="modal-head">
-        <div>
-          <span class="section-kicker" style="margin:0;">Reader Account</span>
-          <h3 class="font-display" style="font-size:1.4rem; margin:4px 0 0;">Sign in</h3>
-        </div>
-        <button type="button" data-close-modal="gmail-modal" class="btn-icon" aria-label="Close">&times;</button>
-      </div>
-      <form id="gmail-form" class="form-stack">
-        <div>
-          <label class="form-label" for="gmail-name">Display Name</label>
-          <input type="text" id="gmail-name" class="fv-input" required placeholder="e.g., Aarav Sharma" style="width:100%;" />
-        </div>
-        <div>
-          <label class="form-label" for="gmail-email">Gmail Address</label>
-          <input type="email" id="gmail-email" class="fv-input" required placeholder="yourname@gmail.com" style="width:100%;" />
-        </div>
-        <button type="submit" class="btn btn-primary" style="width:100%; padding:11px;">Continue</button>
-      </form>
-      <div style="margin-top:14px; padding-top:14px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:8px;">
-        <button type="button" id="demo-login-btn" class="btn btn-secondary btn-sm" style="width:100%;">Demo Login (folio29@gmail.com)</button>
-        <button type="button" id="gmail-signout-btn" class="btn btn-ghost btn-sm hidden" style="width:100%; color:var(--accent);">Sign Out</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Creator Studio Modal -->
-  <div id="channel-modal" class="modal-mask hidden">
-    <div class="modal-panel">
-      <div class="modal-head">
-        <div>
-          <span class="section-kicker" style="margin:0;">Creator Studio</span>
-          <h3 class="font-display" style="font-size:1.45rem; margin:4px 0 0;">Manage Channel &amp; Publish</h3>
-          <p id="channel-user-note" class="font-mono" style="font-size:11px; color:var(--ink-muted); margin:4px 0 0;"></p>
-        </div>
-        <button type="button" data-close-modal="channel-modal" class="btn-icon" aria-label="Close">&times;</button>
-      </div>
-      <div class="form-stack">
-        <form id="channel-form" class="form-card form-stack">
-          <h4 class="font-display" style="margin:0; font-size:1.05rem;">1. Channel Profile</h4>
-          <div class="form-grid-2">
-            <input type="text" id="ch-name" class="fv-input" required placeholder="Channel Name" />
-            <input type="text" id="ch-handle" class="fv-input" required placeholder="@handle" />
-          </div>
-          <input type="text" id="ch-bio" class="fv-input" required placeholder="Short channel description…" />
-          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
-            <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;">
-              <input type="checkbox" id="ch-mem-enabled" style="accent-color:var(--accent);" />
-              Enable optional monthly membership
-            </label>
-            <input type="number" id="ch-mem-price" class="fv-input" min="29" max="4999" value="149" style="width:110px;" title="Monthly Price (INR)" />
-          </div>
-          <button type="submit" class="btn btn-secondary btn-sm" style="align-self:flex-start;">Save Channel</button>
-        </form>
-
-        <form id="publish-form" class="form-card form-stack">
-          <h4 class="font-display" style="margin:0; font-size:1.05rem;">2. Publish a Book</h4>
-          <div class="form-grid-2">
-            <input type="text" id="pub-title" class="fv-input" required placeholder="Book Title" />
-            <select id="pub-cat" class="fv-select">
-              <option value="Famous Writers">Classics / Fiction</option>
-              <option value="Class 12">Class 12</option>
-              <option value="Engineering">Engineering</option>
-              <option value="Medicine">Medicine</option>
-              <option value="Exam Essentials">Exam Essentials</option>
-              <option value="Manga">Manga Volume</option>
-            </select>
-          </div>
-          <div class="form-grid-3">
-            <input type="number" id="pub-pages" class="fv-input" min="1" max="5000" value="220" required placeholder="Pages" />
-            <input type="number" id="pub-mrp" class="fv-input" min="0" max="9999" value="499" required placeholder="MRP ₹" />
-            <select id="pub-access" class="fv-select">
-              <option value="free">Free Access</option>
-              <option value="members">Members-Only</option>
-            </select>
-          </div>
-          <input type="text" id="pub-desc" class="fv-input" required placeholder="Short synopsis…" />
-          <textarea id="pub-body" class="fv-textarea" rows="3" required placeholder="Chapter 1 text (separate paragraphs with blank lines)…"></textarea>
-          <button type="submit" class="btn btn-primary" style="width:100%;">Publish to Vault</button>
-        </form>
-      </div>
-    </div>
-  </div>
-
-  <!-- Support Modal -->
-  <div id="support-modal" class="modal-mask hidden">
-    <div class="modal-panel md">
-      <div class="modal-head">
-        <div>
-          <span class="section-kicker" style="margin:0;">Helpdesk</span>
-          <h3 class="font-display" style="font-size:1.4rem; margin:4px 0 0;">Support &amp; Book Requests</h3>
-        </div>
-        <button type="button" data-close-modal="support-modal" class="btn-icon" aria-label="Close">&times;</button>
-      </div>
-      <div class="contact-row" style="margin-bottom:16px;">
-        <div class="contact-pill">
-          <div><div class="form-label" style="margin:0;">Email</div><a href="mailto:folio29@gmail.com" class="font-mono" style="font-size:13px; font-weight:600; text-decoration:none; color:var(--accent);">folio29@gmail.com</a></div>
-          <button type="button" data-copy="folio29@gmail.com" class="chip">Copy</button>
-        </div>
-        <div class="contact-pill">
-          <div><div class="form-label" style="margin:0;">Instagram</div><a href="https://instagram.com/foliovault_29" target="_blank" rel="noopener noreferrer" class="font-mono" style="font-size:13px; font-weight:600; text-decoration:none; color:var(--accent);">@foliovault_29</a></div>
-          <button type="button" data-copy="@foliovault_29" class="chip">Copy</button>
-        </div>
-      </div>
-      <form id="support-form" class="form-stack">
-        <input type="text" id="sup-subj" class="fv-input" required placeholder="Book title, author, or subject…" />
-        <textarea id="sup-msg" class="fv-textarea" rows="3" required placeholder="Write your message…"></textarea>
-        <button type="submit" class="btn btn-primary">Send Request</button>
-      </form>
     </div>
   </div>
 
   <!-- =====================================================================
-       FULLSCREEN STREAMING PDF & E-BOOK READER
+       CRYSTAL-CLEAR FULLSCREEN PDF & BOOK READER
   ===================================================================== -->
   <div id="reader-modal" class="reader-shell hidden" data-reader-theme="paper" role="dialog" aria-label="Book Reader">
     <div class="reader-toolbar">
       <div class="reader-toolbar-left">
-        <button type="button" id="exit-reader-btn" class="r-btn" title="Back to Library (Esc)">
+        <button type="button" id="exit-reader-btn" class="r-btn" title="Back to Books (Esc)">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5m0 0l7 7m-7-7l7-7"/></svg>
-          <span class="r-label-desktop">Library</span>
+          <span class="r-label-desktop">Back</span>
         </button>
         <div class="toolbar-divider"></div>
-        <button type="button" id="rdr-sidebar-btn" class="r-btn" title="Contents, thumbnails & notes">
+        <button type="button" id="rdr-sidebar-btn" class="r-btn" title="Show pages & saved notes">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+          <span class="r-label-desktop">Pages</span>
         </button>
         <div class="reader-title-group">
           <div id="rdr-title" class="reader-book-title">Book Title</div>
@@ -602,26 +386,22 @@
       </div>
 
       <div class="reader-toolbar-right">
-        <button type="button" id="rdr-open-pdf-btn" class="r-btn" title="Open another PDF from your device">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
-          <span class="r-label-desktop">Open PDF</span>
-        </button>
-        <button type="button" id="rdr-search-btn" class="r-btn" title="Search in book (Ctrl+F)">
+        <button type="button" id="rdr-search-btn" class="r-btn" title="Find any word in this book (Ctrl+F)">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="M20 20l-4-4"/></svg>
           <span class="r-label-desktop">Search</span>
         </button>
-        <button type="button" id="rdr-dict-btn" class="r-btn" title="Dictionary & Wordbook">
+        <button type="button" id="rdr-dict-btn" class="r-btn" title="Look up word meaning">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>
           <span class="r-label-desktop">Dictionary</span>
         </button>
-        <button type="button" id="rdr-circle-btn" class="r-btn r-btn-lens" title="Circle Search (C) — draw around any word or passage">
+        <button type="button" id="rdr-circle-btn" class="r-btn r-btn-lens" title="Draw a circle around any word or sentence (C)">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="8" stroke-dasharray="4 3"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
           <span class="r-label-desktop">Circle Search</span>
         </button>
         <button type="button" id="rdr-bookmark-btn" class="r-btn" title="Bookmark page (B)">
           <svg id="rdr-bm-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z"/></svg>
         </button>
-        <button type="button" id="rdr-settings-btn" class="r-btn" title="Reading preferences">
+        <button type="button" id="rdr-settings-btn" class="r-btn" title="Paper color, layout & zoom">
           <span style="font-family:var(--font-display); font-weight:600; font-size:14px;">Aa</span>
         </button>
       </div>
@@ -629,10 +409,20 @@
 
     <div id="reader-load-bar" class="reader-load-bar"></div>
 
+    <!-- One-time clear tip strip so users immediately understand Tap & Circle Search -->
+    <div id="reader-tip-bar" class="reader-tip-bar hidden">
+      <span><strong>Tap any word</strong> to see its meaning &amp; listen</span>
+      <span class="tip-sep">&bull;</span>
+      <span><strong>Circle Search</strong> lets you loop a sentence to explain it</span>
+      <span class="tip-sep">&bull;</span>
+      <span><strong>Search</strong> finds words across the whole book</span>
+      <button type="button" id="dismiss-tip-btn" class="r-btn" style="height:24px; padding:0 10px; font-size:11.5px; border:1px solid var(--r-border);">Got it</button>
+    </div>
+
     <!-- Settings Popover (`Aa`) -->
     <div id="reader-settings-popover" class="settings-popover hidden">
       <div>
-        <div class="setting-label">Paper Theme</div>
+        <div class="setting-label">Paper Color</div>
         <div class="setting-row-3">
           <button type="button" data-r-theme="paper" class="setting-opt theme-swatch-paper is-active">Paper</button>
           <button type="button" data-r-theme="sepia" class="setting-opt theme-swatch-sepia">Sepia</button>
@@ -643,7 +433,7 @@
         <div class="setting-label">Page Layout</div>
         <div class="setting-row-3">
           <button type="button" data-r-mode="single" class="setting-opt is-active">Single</button>
-          <button type="button" data-r-mode="spread" class="setting-opt">Spread</button>
+          <button type="button" data-r-mode="spread" class="setting-opt">2-Page</button>
           <button type="button" data-r-mode="scroll" class="setting-opt">Scroll</button>
         </div>
       </div>
@@ -668,20 +458,20 @@
           <button type="button" data-r-font="xl" class="setting-opt">XL</button>
         </div>
       </div>
-      <button type="button" id="rdr-close-pdf-btn" class="btn btn-secondary btn-sm hidden" style="width:100%;">Switch to Chapter Preview</button>
+      <button type="button" id="rdr-open-pdf-btn" class="btn btn-secondary btn-sm" style="width:100%;">Open Another PDF</button>
     </div>
 
     <div class="reader-body">
       <!-- Left Collapsible Sidebar -->
-      <aside id="reader-sidebar" class="reader-sidebar hidden" aria-label="Book Navigation">
+      <aside id="reader-sidebar" class="reader-sidebar hidden" aria-label="Book Pages & Notes">
         <div class="sidebar-tabs">
-          <button type="button" data-sb-tab="toc" class="sidebar-tab is-active">Contents</button>
-          <button type="button" data-sb-tab="thumbs" class="sidebar-tab">Pages</button>
+          <button type="button" data-sb-tab="thumbs" class="sidebar-tab is-active">Pages</button>
+          <button type="button" data-sb-tab="toc" class="sidebar-tab">Chapters</button>
           <button type="button" data-sb-tab="notes" class="sidebar-tab">Notes</button>
         </div>
         <div class="sidebar-scroll">
-          <div id="sb-panel-toc"></div>
-          <div id="sb-panel-thumbs" class="thumb-grid hidden"></div>
+          <div id="sb-panel-thumbs" class="thumb-grid"></div>
+          <div id="sb-panel-toc" class="hidden"></div>
           <div id="sb-panel-notes" class="hidden"></div>
         </div>
       </aside>
@@ -692,7 +482,7 @@
         <div id="pdf-pages-host" class="pdf-pages-host hidden"></div>
         <article id="text-sheet" class="text-sheet">
           <div class="text-sheet-head">
-            <span>Tap any word for Dictionary &bull; Or Circle Search</span>
+            <span>Tap any word for meaning &bull; Or Circle Search</span>
             <span id="rdr-chapter-progress">Ch 1 / 4</span>
           </div>
           <h2 id="rdr-heading">Chapter Heading</h2>
@@ -700,22 +490,21 @@
         </article>
       </div>
 
-      <!-- Right Collapsible Panel: In-Book Search -->
+      <!-- Right Panel: Simple Auto-Search in Book -->
       <aside id="reader-search-panel" class="reader-panel hidden" aria-label="Search inside book">
         <div class="panel-head">
-          <span class="panel-title">Search in Book</span>
+          <span class="panel-title">Search Book</span>
           <button type="button" id="search-panel-close" class="r-btn" style="padding:0 8px;">&times;</button>
         </div>
         <div class="panel-scroll">
           <form id="pdf-search-form" class="search-panel-form">
-            <input type="search" id="pdf-search-input" class="search-panel-input" placeholder="Find word or phrase…" autocomplete="off" />
-            <button type="submit" class="r-btn r-btn-lens" style="padding:0 12px;">Go</button>
+            <input type="search" id="pdf-search-input" class="search-panel-input" placeholder="Type a word or phrase…" autocomplete="off" />
           </form>
           <div class="search-meta-row">
-            <span id="pdf-search-status">Type to search every page</span>
+            <span id="pdf-search-status">Searches every page automatically</span>
             <div style="display:flex; gap:4px;">
-              <button type="button" id="search-prev-btn" class="r-btn" style="height:26px; padding:0 7px;" title="Previous match" disabled>&uarr;</button>
-              <button type="button" id="search-next-btn" class="r-btn" style="height:26px; padding:0 7px;" title="Next match" disabled>&darr;</button>
+              <button type="button" id="search-prev-btn" class="r-btn" style="height:28px; padding:0 8px; border:1px solid var(--r-border);" title="Previous match" disabled>Prev</button>
+              <button type="button" id="search-next-btn" class="r-btn" style="height:28px; padding:0 8px; border:1px solid var(--r-border);" title="Next match" disabled>Next</button>
             </div>
           </div>
           <div class="search-progress-bar hidden" id="pdf-search-progress"><div id="pdf-search-progress-fill" style="width:0%;"></div></div>
@@ -723,7 +512,7 @@
         </div>
       </aside>
 
-      <!-- Right Collapsible Panel: Dictionary & Wordbook -->
+      <!-- Right Panel: Simple Dictionary -->
       <aside id="reader-dict-panel" class="reader-panel hidden" aria-label="Dictionary">
         <div class="panel-head">
           <span class="panel-title">Dictionary</span>
@@ -731,34 +520,35 @@
         </div>
         <div class="panel-scroll">
           <form id="dict-panel-form" class="search-panel-form">
-            <input type="search" id="dict-panel-input" class="search-panel-input" placeholder="Look up any word…" autocomplete="off" />
+            <input type="search" id="dict-panel-input" class="search-panel-input" placeholder="Type any word…" autocomplete="off" />
             <button type="submit" class="r-btn r-btn-lens" style="padding:0 12px;">Define</button>
           </form>
+          <div class="dict-section-label">Try a word from this book</div>
           <div id="dict-panel-suggestions" style="display:flex; flex-wrap:wrap; gap:5px;"></div>
           <div id="dict-panel-result" style="font-family:var(--font-serif); color:var(--r-ink-2); font-size:0.98rem; line-height:1.55; padding:12px; border-radius:10px; background:var(--r-surface); border:1px solid var(--r-border);">
-            Tap any word on the page or type a word above for definitions, phonetics, pronunciation audio, and context usage.
+            Tap any word on the page — or type it above — to see its plain-English meaning and hear how it's pronounced.
           </div>
         </div>
       </aside>
     </div>
 
-    <!-- Mobile Circle Search FAB -->
+    <!-- Mobile Circle Search Floating Button -->
     <button type="button" id="rdr-floating-fab" class="floating-circle-fab" title="Circle Search" aria-label="Circle Search">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="8" stroke-dasharray="4 3"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
     </button>
 
-    <!-- Fullscreen Freehand Circle Search Canvas -->
+    <!-- Fullscreen Freehand Circle Search Overlay -->
     <div id="lasso-overlay" class="lasso-overlay hidden">
       <div class="lasso-pill">
-        <span style="color:var(--r-accent); font-weight:600;">Circle Search</span>
-        <span>Draw around any word or passage</span>
-        <button type="button" id="lasso-cancel-btn" class="r-btn" style="height:26px; padding:0 9px; border:1px solid var(--r-border);">Cancel</button>
+        <span style="color:var(--r-accent); font-weight:700;">Draw a circle</span>
+        <span>around any word or sentence &bull; release to explain</span>
+        <button type="button" id="lasso-cancel-btn" class="r-btn" style="height:26px; padding:0 10px; border:1px solid var(--r-border);">Cancel</button>
       </div>
       <canvas id="lasso-canvas" class="lasso-canvas"></canvas>
     </div>
 
-    <!-- Tap Dictionary Popover Card -->
-    <div id="dict-card" class="dict-card hidden" role="region" aria-label="Word Definition">
+    <!-- Crystal-Clear Tap Dictionary Card -->
+    <div id="dict-card" class="dict-card hidden" role="region" aria-label="Word Meaning">
       <div class="dict-head">
         <div>
           <div class="dict-term-row">
@@ -770,49 +560,52 @@
             <span id="dc-source" class="dict-source-tag">Dictionary</span>
           </div>
         </div>
-        <div style="display:flex; gap:4px; align-items:center;">
-          <button type="button" id="dc-speak-btn" class="r-btn" style="padding:0 8px;" title="Listen to pronunciation" aria-label="Pronounce word">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"/></svg>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button type="button" id="dc-speak-btn" class="dict-listen-btn" title="Listen to pronunciation">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 010 7.07"/></svg>
+            Listen
           </button>
-          <button type="button" id="dc-close-btn" class="r-btn" style="padding:0 8px;" aria-label="Close definition">&times;</button>
+          <button type="button" id="dc-close-btn" class="r-btn" style="padding:0 7px;" aria-label="Close">&times;</button>
         </div>
       </div>
       <div id="dc-body"></div>
       <div class="dict-actions">
-        <button type="button" id="dc-save-btn" class="r-btn is-active" style="height:30px;">Save Word</button>
-        <button type="button" id="dc-search-book-btn" class="r-btn" style="height:30px; border:1px solid var(--r-border);">Find in Book</button>
-        <a id="dc-web-link" href="#" target="_blank" rel="noopener noreferrer" class="r-btn" style="height:30px; margin-left:auto; text-decoration:none;">Wiktionary &nearr;</a>
+        <button type="button" id="dc-save-btn" class="r-btn is-active" style="height:32px;">Save Word</button>
+        <button type="button" id="dc-search-book-btn" class="r-btn" style="height:32px; border:1px solid var(--r-border);">Find in Book</button>
+        <a id="dc-web-link" href="#" target="_blank" rel="noopener noreferrer" class="r-btn" style="height:32px; margin-left:auto; text-decoration:none;">More info &nearr;</a>
       </div>
     </div>
 
-    <!-- Circle Search Result Sheet -->
-    <div id="lens-sheet" class="lens-sheet hidden" role="region" aria-label="Circle Search Results">
+    <!-- Crystal-Clear Circle Search Result Sheet (3 clean tabs) -->
+    <div id="lens-sheet" class="lens-sheet hidden" role="region" aria-label="Circle Search Explanation">
       <div class="lens-sheet-head">
         <div style="display:flex; align-items:center; gap:8px;">
-          <span style="font-family:var(--font-mono); font-size:10.5px; letter-spacing:0.1em; font-weight:600; color:var(--r-accent); text-transform:uppercase;">Circle Search</span>
+          <span style="font-family:var(--font-mono); font-size:10.5px; letter-spacing:0.1em; font-weight:700; color:var(--r-accent); text-transform:uppercase;">Circle Search</span>
           <span id="ls-scope" class="badge badge-neutral">Selection</span>
         </div>
-        <button type="button" id="ls-close-btn" class="r-btn" style="height:28px; padding:0 9px;">&times;</button>
+        <button type="button" id="ls-close-btn" class="r-btn" style="height:28px; padding:0 9px;" aria-label="Close">&times;</button>
       </div>
-      <textarea id="ls-text" class="lens-captured-box" aria-label="Captured text"></textarea>
+      <div>
+        <div class="dict-section-label">Selected text (you can edit)</div>
+        <textarea id="ls-text" class="lens-captured-box" aria-label="Selected text"></textarea>
+      </div>
       <div class="lens-tabs">
-        <button type="button" data-ls-tab="summary" class="chip is-active">Summary</button>
-        <button type="button" data-ls-tab="keys" class="chip">Key Points</button>
+        <button type="button" data-ls-tab="summary" class="chip is-active">Explain</button>
         <button type="button" data-ls-tab="words" class="chip">Key Words</button>
-        <button type="button" data-ls-tab="wiki" class="chip">Entity Lookup</button>
+        <button type="button" data-ls-tab="wiki" class="chip">About Topic</button>
       </div>
       <div id="ls-body" class="lens-body"></div>
       <div class="lens-actions">
         <div class="lens-actions-group">
-          <button type="button" id="ls-search-book-btn" class="r-btn r-btn-lens" style="height:32px;">Search in Book</button>
-          <button type="button" id="ls-highlight-btn" class="r-btn" style="height:32px; border:1px solid var(--r-border);">Save Highlight</button>
+          <button type="button" id="ls-search-book-btn" class="r-btn r-btn-lens" style="height:32px;">Find in Book</button>
+          <button type="button" id="ls-highlight-btn" class="r-btn" style="height:32px; border:1px solid var(--r-border);">Save Note</button>
           <button type="button" id="ls-copy-btn" class="r-btn" style="height:32px; border:1px solid var(--r-border);">Copy</button>
         </div>
-        <a id="ls-google-link" href="#" target="_blank" rel="noopener noreferrer" class="r-btn" style="height:32px; text-decoration:none; border:1px solid var(--r-border);">Search Web &nearr;</a>
+        <a id="ls-google-link" href="#" target="_blank" rel="noopener noreferrer" class="r-btn" style="height:32px; text-decoration:none; border:1px solid var(--r-border);">Google &nearr;</a>
       </div>
     </div>
 
-    <!-- Bottom Page Scrubber Footer -->
+    <!-- Bottom Page Scrubber -->
     <div class="reader-footer">
       <button type="button" id="rdr-prev-btn" class="r-btn" title="Previous page (Left arrow)">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>

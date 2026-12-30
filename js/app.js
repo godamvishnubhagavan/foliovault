@@ -1,11 +1,10 @@
 /* =========================================================================
-   FOLIOVAULT APPLICATION COORDINATOR
-   Ties together catalog views, 360° hardcover engine, IndexedDB PDF uploads,
-   streaming PdfEngine, progressive search, multi-tier Tap Dictionary,
-   and Circle Search Lens.
+   FOLIOVAULT APPLICATION COORDINATOR (Simplified & Animated)
+   Clean, intuitive UX with 60fps animations, streaming PDFs, auto-search,
+   crystal-clear Tap Dictionary, and freehand Circle Search.
    ========================================================================= */
 
-import { INITIAL_BOOKS, INITIAL_CHANNELS } from './data.js';
+import { INITIAL_BOOKS } from './data.js';
 import {
   KEYS, readStore, writeStore,
   savePdfBlob, getPdfBlob, deletePdfBlob, formatBytes
@@ -18,6 +17,8 @@ import { PdfEngine } from './pdf-engine.js';
   'use strict';
 
   const $ = (id) => document.getElementById(id);
+
+  const TIP_KEY = 'fv2_reader_tip_seen';
 
   const esc = (str) =>
     String(str == null ? '' : str)
@@ -43,16 +44,11 @@ import { PdfEngine } from './pdf-engine.js';
     ebooksQuery: '',
     ebooksFilter: 'all',
     studyQuery: '',
-    activeChannelId: null,
 
-    user: readStore(KEYS.USER, null),
-    channels: readStore(KEYS.CHANNELS, INITIAL_CHANNELS),
-    customBooks: readStore(KEYS.CUSTOM_BOOKS, []),
     uploadedBooks: readStore(KEYS.UPLOADED_META, []),
-    memberships: readStore(KEYS.MEMBERSHIPS, []),
-    library: readStore(KEYS.LIBRARY, {}), // bookId -> { chapterIdx, pdfPage, bookmarked, updatedAt }
-    vocab: readStore(KEYS.VOCAB, []), // [{ word, phonetic, pos, def, example, bookTitle, savedAt }]
-    notes: readStore(KEYS.NOTES, []), // [{ id, bookId, bookTitle, page, isPdf, text, createdAt }]
+    library: readStore(KEYS.LIBRARY, {}),
+    vocab: readStore(KEYS.VOCAB, []),
+    notes: readStore(KEYS.NOTES, []),
 
     heroBookId: 'pg-1872-red-house-mystery',
     heroRx: 6,
@@ -63,29 +59,26 @@ import { PdfEngine } from './pdf-engine.js';
     studioRx: 6,
     studioRy: -24,
 
-    // Active Reader Session
     readerOpen: false,
     readerBookId: null,
     readerChapterIdx: 0,
     pdfActive: false,
+    lastPageDir: 1,
     currentPlainText: '',
-    sidebarTab: 'toc',
+    sidebarTab: 'thumbs',
     outlineItems: [],
     thumbObserver: null,
 
-    // Search State
     searchQuery: '',
     searchMatches: [],
     searchMatchIdx: -1,
 
-    // Dictionary & Circle Search State
     activeDictEntry: null,
-    activeLensText: '',
     activeLensTab: 'summary',
-    activeLensHits: []
+    activeLensHits: [],
+    hasCountedStats: false
   };
 
-  // In-memory File handles for very large (>180MB) session-only PDFs
   const sessionFiles = new Map();
 
   const pdfEngine = new PdfEngine({
@@ -100,7 +93,7 @@ import { PdfEngine } from './pdf-engine.js';
         setReaderStatus(null, false);
         return;
       }
-      setReaderStatus(`Streaming PDF… ${formatBytes(clamped)} / ${formatBytes(total)} (${pct}%)`, true);
+      setReaderStatus(`Loading PDF… ${pct}%`, true);
     },
     onPageChange(page, total) {
       syncPdfProgressUI(page, total);
@@ -108,16 +101,8 @@ import { PdfEngine } from './pdf-engine.js';
     }
   });
 
-  const allBooks = () => [...state.uploadedBooks, ...INITIAL_BOOKS, ...state.customBooks];
+  const allBooks = () => [...state.uploadedBooks, ...INITIAL_BOOKS];
   const getBook = (id) => allBooks().find((b) => b.id === id) || allBooks()[0];
-  const getChannel = (id) => state.channels.find((c) => c.id === id) || state.channels[0];
-
-  const isBookUnlocked = (book) => {
-    if (!book || book.access !== 'members') return true;
-    const ch = getChannel(book.channelId);
-    if (state.user && ch && state.user.email.toLowerCase() === ch.ownerEmail.toLowerCase()) return true;
-    return state.memberships.includes(book.channelId);
-  };
 
   const toast = (msg) => {
     const el = $('fv-toast');
@@ -126,11 +111,103 @@ import { PdfEngine } from './pdf-engine.js';
     txt.textContent = msg;
     el.classList.remove('hidden');
     clearTimeout(toast._t);
-    toast._t = setTimeout(() => el.classList.add('hidden'), 3200);
+    toast._t = setTimeout(() => el.classList.add('hidden'), 3000);
   };
 
   /* ===================================================================
-     THEME & PREFERENCES
+     MOTION HELPERS: SCROLL PROGRESS, COUNT-UP, REVEAL & 3D TILT
+  =================================================================== */
+  const updateScrollProgress = () => {
+    const bar = $('scroll-progress');
+    if (!bar) return;
+    const h = document.documentElement.scrollHeight - window.innerHeight;
+    const pct = h > 0 ? Math.min(100, (window.scrollY / h) * 100) : 0;
+    bar.style.width = `${pct.toFixed(1)}%`;
+  };
+  window.addEventListener('scroll', updateScrollProgress, { passive: true });
+
+  const animateCount = (el, target) => {
+    if (!el) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || target <= 0) {
+      el.textContent = target.toLocaleString();
+      return;
+    }
+    const duration = 900;
+    const start = performance.now();
+    const tick = (now) => {
+      const p = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = Math.round(eased * target).toLocaleString();
+      if (p < 1) requestAnimationFrame(tick);
+      else el.textContent = target.toLocaleString();
+    };
+    requestAnimationFrame(tick);
+  };
+
+  let revealObserver = null;
+  const bindScrollReveals = () => {
+    if (revealObserver) revealObserver.disconnect();
+    const items = [...document.querySelectorAll('.reveal-item:not(.is-visible)')];
+    if (!items.length) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || !('IntersectionObserver' in window)) {
+      items.forEach((el) => el.classList.add('is-visible'));
+      return;
+    }
+    revealObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const idx = Math.min(entry.target.dataset.revealDelay || 0, 8);
+            entry.target.style.transitionDelay = `${idx * 45}ms`;
+            entry.target.classList.add('is-visible');
+            revealObserver.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.08, rootMargin: '40px 0px' }
+    );
+    items.forEach((el, i) => {
+      el.dataset.revealDelay = String(i % 8);
+      revealObserver.observe(el);
+    });
+  };
+
+  // Interactive magnetic 3D cover tilt on card hover
+  const bindCardTilts = () => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    document.querySelectorAll('.book-card-stage').forEach((stage) => {
+      if (stage.dataset.tiltBound === '1') return;
+      stage.dataset.tiltBound = '1';
+      const book3d = stage.querySelector('.book-3d');
+      if (!book3d) return;
+      stage.addEventListener('pointermove', (e) => {
+        if (e.pointerType === 'touch') return;
+        const r = stage.getBoundingClientRect();
+        const nx = (e.clientX - r.left) / r.width - 0.5; // -0.5..0.5
+        const ny = (e.clientY - r.top) / r.height - 0.5;
+        book3d.style.setProperty('--rx', `${(5 - ny * 18).toFixed(1)}deg`);
+        book3d.style.setProperty('--ry', `${(-20 + nx * 34).toFixed(1)}deg`);
+      });
+      stage.addEventListener('pointerleave', () => {
+        book3d.style.setProperty('--rx', '5deg');
+        book3d.style.setProperty('--ry', '-20deg');
+      });
+    });
+  };
+
+  const triggerPageTurnAnim = (direction) => {
+    const host = state.pdfActive ? $('pdf-pages-host') : $('text-sheet');
+    if (!host) return;
+    host.classList.remove('page-turn-next', 'page-turn-prev');
+    // Force reflow so rapid consecutive turns replay cleanly
+    void host.offsetWidth;
+    host.classList.add(direction < 0 ? 'page-turn-prev' : 'page-turn-next');
+  };
+
+  /* ===================================================================
+     THEMES
   =================================================================== */
   const applyTheme = (mode) => {
     state.theme = mode === 'dark' ? 'dark' : 'light';
@@ -203,17 +280,13 @@ import { PdfEngine } from './pdf-engine.js';
 
     const frontInner = `
       <div class="cover-top-meta">
-        <span>${esc(book.code || 'PDF')}</span>
-        <span>${book.pdfUrl || book.isUploaded ? 'PDF' : book.access === 'members' ? 'Member' : 'Free'}</span>
+        <span>${book.pdfUrl || book.isUploaded ? 'FULL PDF' : esc(book.category)}</span>
+        <span>${esc(pagesLabel)}</span>
       </div>
       ${book.coverImage ? '' : `<div class="cover-motif">${coverMotifSVG(book)}</div>`}
       <div class="cover-title-block">
         <div class="cover-title" style="font-size:${titleSz};">${esc(book.title)}</div>
         <div class="cover-author" style="font-size:${authorSz};">${esc(book.author)}</div>
-        <div class="cover-bottom-bar">
-          <span>FOLIOVAULT</span>
-          <span>${esc(pagesLabel)}</span>
-        </div>
       </div>
     `;
 
@@ -230,19 +303,16 @@ import { PdfEngine } from './pdf-engine.js';
       ${frontHtml}
       <div class="book-face book-back" style="background:${esc(book.coverBg)};">
         <div>
-          <div style="font-family:var(--font-mono); font-size:7.5px; letter-spacing:0.14em; color:${esc(book.accentColor || '#d9a45b')}; margin-bottom:8px;">ARCHIVAL EDITION</div>
-          <p class="font-serif" style="margin:0; font-size:10.5px; line-height:1.4; color:rgba(250,245,238,0.88);">${esc(book.synopsis || book.overview)}</p>
+          <div style="font-family:var(--font-mono); font-size:7.5px; letter-spacing:0.14em; color:${esc(book.accentColor || '#d9a45b')}; margin-bottom:8px;">ABOUT</div>
+          <p class="font-serif" style="margin:0; font-size:10.5px; line-height:1.42; color:rgba(250,245,238,0.9);">${esc(book.synopsis || book.overview)}</p>
         </div>
         <div style="padding-top:8px; border-top:1px solid rgba(255,248,232,0.22); display:flex; align-items:center; justify-content:space-between;">
-          <div>
-            <div style="font-family:var(--font-mono); font-size:7px; opacity:0.65;">${book.isUploaded ? 'FILE SIZE' : 'PRINT MRP'}</div>
-            <div style="font-family:var(--font-mono); font-size:11px; font-weight:600; color:${esc(book.accentColor || '#e4c385')};">${book.isUploaded ? esc(formatBytes(book.fileSize)) : `₹${esc(book.mrp || 0)}`}</div>
-          </div>
-          <span style="font-family:var(--font-mono); font-size:7.5px; padding:2px 6px; border-radius:4px; background:rgba(255,248,232,0.14);">IN VAULT</span>
+          <span style="font-family:var(--font-mono); font-size:8px; opacity:0.8;">${esc(book.pages ? `${book.pages} pages` : formatBytes(book.fileSize))}</span>
+          <span style="font-family:var(--font-mono); font-size:7.5px; padding:2px 6px; border-radius:4px; background:rgba(255,248,232,0.16);">FREE</span>
         </div>
       </div>
       <div class="book-face book-spine" style="background:${esc(book.spineBg || '#241517')};">
-        <span style="font-family:var(--font-mono); font-size:7px; opacity:0.75;">${esc(book.code || 'FV')}</span>
+        <span style="font-family:var(--font-mono); font-size:7px; opacity:0.7;">FV</span>
         <span class="font-display" style="font-size:8.5px; font-weight:600; writing-mode:vertical-rl; transform:rotate(180deg); max-height:150px; overflow:hidden; text-overflow:ellipsis;">${esc(book.title)}</span>
         <span style="width:5px; height:5px; border-radius:50%; background:${esc(book.accentColor || '#d9a45b')};"></span>
       </div>
@@ -254,39 +324,19 @@ import { PdfEngine } from './pdf-engine.js';
     `;
   };
 
-  const computeTelemetry = (book, ry) => {
+  const computeStudioInfo = (book, ry) => {
     const a = ((ry % 360) + 360) % 360;
-    if (a >= 135 && a <= 225) {
-      return {
-        face: 'Back Cover • Synopsis & Value',
-        text: `${book.synopsis || book.overview}${book.mrp ? ` — Print MRP ₹${book.mrp}.` : ''}`
-      };
-    }
-    if (a > 225 && a < 315) {
-      return {
-        face: `Page Block • ${book.pages || 'Full'} Pages`,
-        text: `Archival edition spanning ${book.pages || 'variable'} pages ready for byte-range streaming.`
-      };
-    }
-    if (a >= 45 && a < 135) {
-      return {
-        face: `Clothbound Spine • ${book.code || 'FV'}`,
-        text: `Bound spine stamped ${book.code || 'FV'} for ${book.author}.`
-      };
-    }
-    return { face: 'Front Cover • Edition Overview', text: book.overview };
+    if (a >= 135 && a <= 225) return { label: 'Back Cover', text: book.synopsis || book.overview };
+    if (a > 225 && a < 315) return { label: 'Pages', text: `${book.pages || 'Full'} searchable pages ready to stream smoothly.` };
+    if (a >= 45 && a < 135) return { label: 'Spine', text: `${book.title} by ${book.author}.` };
+    return { label: 'Front Cover', text: book.overview };
   };
 
   const syncHero3D = () => {
     const el = $('hero-book-3d');
-    const book = getBook(state.heroBookId);
-    if (!el || !book) return;
+    if (!el) return;
     el.style.setProperty('--rx', `${state.heroRx.toFixed(1)}deg`);
     el.style.setProperty('--ry', `${state.heroRy.toFixed(1)}deg`);
-    const t = computeTelemetry(book, state.heroRy);
-    if ($('hero-face-label')) $('hero-face-label').textContent = t.face;
-    if ($('hero-face-desc')) $('hero-face-desc').textContent = t.text;
-    if ($('hero-code-badge')) $('hero-code-badge').textContent = `${book.code} • ${book.pages} pp PDF`;
   };
 
   const syncStudio3D = () => {
@@ -295,33 +345,36 @@ import { PdfEngine } from './pdf-engine.js';
     if (!el || !book) return;
     el.style.setProperty('--rx', `${state.studioRx.toFixed(1)}deg`);
     el.style.setProperty('--ry', `${state.studioRy.toFixed(1)}deg`);
-    const t = computeTelemetry(book, state.studioRy);
-    if ($('studio-face-label')) $('studio-face-label').textContent = t.face;
+    const t = computeStudioInfo(book, state.studioRy);
+    if ($('studio-face-label')) $('studio-face-label').textContent = t.label;
     if ($('studio-face-desc')) $('studio-face-desc').textContent = t.text;
   };
 
-  const bindDrag3D = (elId, getFn, setFn) => {
+  const bindDrag3D = (elId, getFn, setFn, onToggleDrag) => {
     const el = $(elId);
     if (!el) return;
     let active = false, lx = 0, ly = 0;
-    const onDown = (e) => {
+    el.addEventListener('pointerdown', (e) => {
       active = true;
       lx = e.clientX;
       ly = e.clientY;
+      onToggleDrag?.(true);
       el.setPointerCapture?.(e.pointerId);
-    };
-    const onMove = (e) => {
+    });
+    el.addEventListener('pointermove', (e) => {
       if (!active) return;
       const cur = getFn();
       setFn(Math.max(-32, Math.min(32, cur.rx - (e.clientY - ly) * 0.4)), cur.ry + (e.clientX - lx) * 0.65);
       lx = e.clientX;
       ly = e.clientY;
+    });
+    const end = () => {
+      if (!active) return;
+      active = false;
+      onToggleDrag?.(false);
     };
-    const onUp = () => { active = false; };
-    el.addEventListener('pointerdown', onDown);
-    el.addEventListener('pointermove', onMove);
-    el.addEventListener('pointerup', onUp);
-    el.addEventListener('pointercancel', onUp);
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
   };
 
   const openStudio = (bookId) => {
@@ -330,9 +383,8 @@ import { PdfEngine } from './pdf-engine.js';
     state.studioBookId = book.id;
     state.studioRx = 6;
     state.studioRy = -24;
-    $('studio-kicker').textContent = `360° Studio • ${book.code} • ${book.category}`;
     $('studio-title').textContent = book.title;
-    $('studio-author').textContent = `by ${book.author} • ${book.pages || 'Full'} pages`;
+    $('studio-author').textContent = `by ${book.author}`;
     $('studio-book-3d').innerHTML = buildBook3DFaces(book, false);
     $('studio-zoom-range').value = '1';
     $('studio-zoom-box').style.transform = 'scale(1)';
@@ -342,43 +394,43 @@ import { PdfEngine } from './pdf-engine.js';
   };
 
   /* ===================================================================
-     CATALOG & LIBRARY RENDERERS
+     CATALOG & SHELF RENDERERS
   =================================================================== */
   const renderBookCard = (book) => {
-    const unlocked = isBookUnlocked(book);
     const prog = state.library[book.id];
     const hasPdf = !!(book.pdfUrl || book.isUploaded);
     const total = hasPdf ? (book.pages || 1) : (book.chapters?.length || 1);
     const curPage = prog ? (hasPdf ? (prog.pdfPage || 1) : Math.min((prog.chapterIdx || 0) + 1, total)) : 0;
     const pct = prog ? Math.min(100, Math.round((curPage / Math.max(1, total)) * 100)) : 0;
 
-    let topBadge = `<span class="badge badge-free">Free</span>`;
-    if (book.isUploaded) topBadge = `<span class="badge badge-pdf">Uploaded PDF</span>`;
-    else if (hasPdf) topBadge = `<span class="badge badge-pdf">Full PDF</span>`;
-    else if (book.access === 'members') topBadge = unlocked ? `<span class="badge badge-free">Unlocked</span>` : `<span class="badge badge-member">Members</span>`;
+    const topBadge = book.isUploaded
+      ? `<span class="badge badge-pdf">My PDF</span>`
+      : hasPdf
+      ? `<span class="badge badge-pdf">Full PDF</span>`
+      : `<span class="badge badge-free">${esc(book.category)}</span>`;
 
     const progressHtml = prog
       ? `<div class="book-card-progress">
           <div style="display:flex; justify-content:space-between; font-family:var(--font-mono); font-size:10px; color:var(--ink-muted);">
             <span>${hasPdf ? `Page ${curPage} / ${total}` : `Ch ${curPage} / ${total}`}</span>
-            <span>${prog.bookmarked ? 'Bookmarked' : `${pct}%`}</span>
+            <span>${pct}%</span>
           </div>
           <div class="progress-track"><div class="progress-fill" style="width:${pct}%;"></div></div>
         </div>`
       : '';
 
-    const removeBtn = book.isUploaded
+    const secondaryBtn = book.isUploaded
       ? `<button type="button" data-delete-upload="${esc(book.id)}" class="btn btn-ghost btn-sm" style="color:var(--accent);" title="Remove uploaded PDF">&times;</button>`
-      : `<button type="button" data-inspect-book="${esc(book.id)}" class="btn btn-secondary btn-sm">360&deg;</button>`;
+      : `<button type="button" data-inspect-book="${esc(book.id)}" class="btn btn-secondary btn-sm" title="Spin 3D Cover">3D</button>`;
 
     return `
-      <article class="book-card">
+      <article class="book-card reveal-item">
         <div class="book-card-stage" data-read-book="${esc(book.id)}">
           <div class="book-card-badges">
-            <span class="badge badge-neutral">${esc(book.code || 'PDF')}</span>
+            <span></span>
             ${topBadge}
           </div>
-          <div class="book-scene" style="--bw: 132px; --bh: 192px; --bt: 26px; margin-top:16px;">
+          <div class="book-scene" style="--bw: 132px; --bh: 192px; --bt: 26px; margin-top:14px;">
             <div class="book-3d card-book-hover" style="--rx: 5deg; --ry: -20deg;">
               ${buildBook3DFaces(book, true)}
             </div>
@@ -391,15 +443,15 @@ import { PdfEngine } from './pdf-engine.js';
             <p class="book-card-desc">${esc(book.overview)}</p>
           </div>
           <div class="book-card-meta">
-            <span>${esc(book.category)}</span>
-            <span>${book.isUploaded ? esc(formatBytes(book.fileSize)) : `${esc(book.pages)} pp`}</span>
+            <span>${book.isUploaded ? esc(formatBytes(book.fileSize)) : `${esc(book.pages)} pages`}</span>
+            <span>${prog?.bookmarked ? 'Bookmarked' : 'Free'}</span>
           </div>
           ${progressHtml}
           <div class="book-card-actions">
             <button type="button" data-read-book="${esc(book.id)}" class="btn btn-primary btn-sm">
-              ${!unlocked ? 'Join to Read' : prog ? 'Continue Reading' : hasPdf ? 'Open PDF' : 'Read'}
+              ${prog ? 'Continue' : 'Read Now'}
             </button>
-            ${removeBtn}
+            ${secondaryBtn}
           </div>
         </div>
       </article>
@@ -409,13 +461,10 @@ import { PdfEngine } from './pdf-engine.js';
   const renderCatalogs = () => {
     const list = allBooks();
 
-    // E-Books
     const eq = state.ebooksQuery.trim().toLowerCase();
     const ebooks = list.filter((b) => {
       if (state.ebooksFilter === 'uploaded') return !!b.isUploaded;
-      if (state.ebooksFilter === 'custom') return !!b.isCustom;
-      if (b.section !== 'ebooks' && !b.isCustom && !b.isUploaded) return false;
-      if (state.ebooksFilter === 'Famous Writers' && b.category !== 'Famous Writers') return false;
+      if (b.section !== 'ebooks' && !b.isUploaded) return false;
       if (state.ebooksFilter.startsWith('genre:')) {
         const g = state.ebooksFilter.slice(6);
         if (g === 'scifi') {
@@ -424,41 +473,45 @@ import { PdfEngine } from './pdf-engine.js';
           return false;
         }
       }
-      if (state.ebooksFilter === 'free' && b.access !== 'free') return false;
-      if (state.ebooksFilter === 'members' && b.access !== 'members') return false;
-      return !eq || `${b.title} ${b.author} ${b.code} ${b.overview} ${b.genre || ''}`.toLowerCase().includes(eq);
+      return !eq || `${b.title} ${b.author} ${b.overview} ${b.genre || ''}`.toLowerCase().includes(eq);
     });
     $('ebooks-grid').innerHTML = ebooks.length
       ? ebooks.map(renderBookCard).join('')
-      : `<div class="empty-state" style="grid-column:1/-1;"><h3>No matching books</h3><p>Try another keyword or upload your own PDF.</p></div>`;
+      : `<div class="empty-state" style="grid-column:1/-1;"><h3>No books found</h3><p>${state.ebooksFilter === 'uploaded' ? 'Drop a PDF anywhere on this page or click Add PDF above.' : 'Try another title or switch genre.'}</p></div>`;
 
-    // Study
     const sq = state.studyQuery.trim().toLowerCase();
     const streams = ['Class 12', 'Engineering', 'Medicine', 'Exam Essentials'];
     const study = list.filter((b) => {
       if (!streams.includes(b.category)) return false;
       if (state.studyTab !== 'All' && b.category !== state.studyTab) return false;
-      return !sq || `${b.title} ${b.author} ${b.code} ${b.overview}`.toLowerCase().includes(sq);
+      return !sq || `${b.title} ${b.author} ${b.overview}`.toLowerCase().includes(sq);
     });
-    $('study-count-label').textContent = `${study.length} Volume${study.length === 1 ? '' : 's'}`;
     $('study-grid').innerHTML = study.length
       ? study.map(renderBookCard).join('')
-      : `<div class="empty-state" style="grid-column:1/-1;"><h3>No matching study volumes</h3></div>`;
+      : `<div class="empty-state" style="grid-column:1/-1;"><h3>No matching study notes</h3></div>`;
 
-    // Manga
     $('manga-grid').innerHTML = list.filter((b) => b.category === 'Manga').map(renderBookCard).join('');
 
-    // Stats & Library Badge
+    // Live metrics (count-up animation once on first boot)
     const pdfBooks = list.filter((b) => b.pdfUrl || b.isUploaded);
-    const totalPdfPages = pdfBooks.reduce((sum, b) => sum + (Number(b.pages) || 0), 0);
-    if ($('stat-total-pdfs')) $('stat-total-pdfs').textContent = String(pdfBooks.length);
-    if ($('stat-total-pages')) $('stat-total-pages').textContent = totalPdfPages.toLocaleString();
+    const totalPages = pdfBooks.reduce((s, b) => s + (Number(b.pages) || 0), 0);
+    if (!state.hasCountedStats) {
+      state.hasCountedStats = true;
+      animateCount($('stat-total-pdfs'), pdfBooks.length);
+      animateCount($('stat-total-pages'), totalPages);
+      animateCount($('stat-saved-words'), state.vocab.length);
+      animateCount($('stat-saved-notes'), state.notes.length);
+    } else {
+      if ($('stat-total-pdfs')) $('stat-total-pdfs').textContent = pdfBooks.length.toLocaleString();
+      if ($('stat-total-pages')) $('stat-total-pages').textContent = totalPages.toLocaleString();
+      if ($('stat-saved-words')) $('stat-saved-words').textContent = state.vocab.length.toLocaleString();
+      if ($('stat-saved-notes')) $('stat-saved-notes').textContent = state.notes.length.toLocaleString();
+    }
 
     const libIds = [...new Set([...state.uploadedBooks.map((b) => b.id), ...Object.keys(state.library)])].filter((id) =>
       allBooks().some((b) => b.id === id)
     );
     $('library-badge').textContent = String(libIds.length);
-    if ($('stat-saved-words')) $('stat-saved-words').textContent = String(state.vocab.length);
 
     if (!libIds.length) {
       $('library-empty').classList.remove('hidden');
@@ -471,6 +524,8 @@ import { PdfEngine } from './pdf-engine.js';
 
     renderVocabLibrary();
     renderNotesLibrary();
+    bindScrollReveals();
+    bindCardTilts();
   };
 
   const renderVocabLibrary = () => {
@@ -484,21 +539,18 @@ import { PdfEngine } from './pdf-engine.js';
     }
     empty.classList.add('hidden');
     grid.innerHTML = state.vocab.map((v, i) => `
-      <div class="vocab-card">
+      <div class="vocab-card reveal-item is-visible">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
           <div>
             <div class="font-display" style="font-size:1.2rem; font-weight:600;">${esc(v.word)}</div>
-            <div style="display:flex; gap:8px; align-items:center; margin-top:2px;">
-              <span class="badge badge-pdf">${esc(v.pos || 'term')}</span>
-              ${v.phonetic ? `<span class="font-mono" style="font-size:11px; color:var(--ink-muted);">${esc(v.phonetic)}</span>` : ''}
-            </div>
+            ${v.phonetic ? `<span class="font-mono" style="font-size:11px; color:var(--ink-muted);">${esc(v.phonetic)}</span>` : ''}
           </div>
-          <div style="display:flex; gap:4px;">
-            <button type="button" data-speak-word="${esc(v.word)}" data-speak-audio="${esc(v.audio || '')}" class="btn-icon" style="width:30px; height:30px;" title="Pronounce">&#9654;</button>
-            <button type="button" data-remove-vocab="${i}" class="btn-icon" style="width:30px; height:30px;" title="Remove">&times;</button>
+          <div style="display:flex; gap:5px;">
+            <button type="button" data-speak-word="${esc(v.word)}" data-speak-audio="${esc(v.audio || '')}" class="btn btn-secondary btn-sm" style="padding:4px 9px;">Listen</button>
+            <button type="button" data-remove-vocab="${i}" class="btn-icon" style="width:28px; height:28px;" title="Remove">&times;</button>
           </div>
         </div>
-        <p class="font-serif" style="margin:4px 0 0; font-size:0.98rem; line-height:1.48; color:var(--ink);">${esc(v.def)}</p>
+        <p class="font-serif" style="margin:4px 0 0; font-size:0.98rem; line-height:1.48;">${esc(v.def)}</p>
         ${v.example ? `<p class="font-serif" style="margin:0; font-size:0.9rem; font-style:italic; color:var(--ink-muted);">“${esc(v.example)}”</p>` : ''}
         <div class="font-mono" style="font-size:10px; color:var(--ink-muted); margin-top:auto; padding-top:6px;">${esc(v.bookTitle || 'FolioVault')}</div>
       </div>
@@ -516,71 +568,15 @@ import { PdfEngine } from './pdf-engine.js';
     }
     empty.classList.add('hidden');
     grid.innerHTML = state.notes.map((n) => `
-      <div class="note-card">
+      <div class="note-card reveal-item is-visible">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
           <span class="badge badge-member">${esc(n.bookTitle)} &bull; p.${esc(n.page)}</span>
           <button type="button" data-remove-note="${esc(n.id)}" class="btn-icon" style="width:28px; height:28px;" title="Remove highlight">&times;</button>
         </div>
         <blockquote class="note-quote">${esc(n.text)}</blockquote>
-        <button type="button" data-jump-note="${esc(n.id)}" class="btn btn-secondary btn-sm" style="align-self:flex-start; margin-top:auto;">Open at page ${esc(n.page)}</button>
+        <button type="button" data-jump-note="${esc(n.id)}" class="btn btn-secondary btn-sm" style="align-self:flex-start; margin-top:auto;">Open page ${esc(n.page)}</button>
       </div>
     `).join('');
-  };
-
-  const renderChannels = () => {
-    const grid = $('channels-grid');
-    if (!grid) return;
-    const books = allBooks();
-    grid.innerHTML = state.channels.map((ch) => {
-      const count = books.filter((b) => b.channelId === ch.id).length;
-      const joined = state.memberships.includes(ch.id);
-      return `
-        <div class="channel-card">
-          <div>
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-              <span class="font-mono" style="font-size:12px; color:var(--accent); font-weight:600;">${esc(ch.handle)}</span>
-              <span class="badge badge-neutral">${count} books</span>
-            </div>
-            <h3 class="font-display" style="margin:0 0 6px; font-size:1.25rem;">${esc(ch.name)}</h3>
-            <p class="font-serif" style="margin:0; font-size:1rem; color:var(--ink-secondary);">${esc(ch.bio)}</p>
-          </div>
-          <div style="display:flex; flex-direction:column; gap:10px;">
-            <div class="font-mono" style="font-size:11px; color:var(--ink-muted); padding:8px 10px; border-radius:8px; background:var(--bg-page-subtle);">
-              ${ch.membershipEnabled ? `Membership ₹${esc(ch.membershipPrice)}/mo • ${joined ? 'Joined' : 'Optional'}` : 'Open Public Shelf'}
-            </div>
-            <div style="display:flex; gap:8px;">
-              <button type="button" data-open-channel="${esc(ch.id)}" class="btn btn-secondary btn-sm" style="flex:1;">View Shelf</button>
-              ${ch.membershipEnabled && !joined ? `<button type="button" data-join-channel="${esc(ch.id)}" class="btn btn-primary btn-sm">Join</button>` : ''}
-            </div>
-          </div>
-        </div>
-      `;
-    }).join('');
-  };
-
-  const inspectChannel = (channelId) => {
-    state.activeChannelId = channelId;
-    const ch = getChannel(channelId);
-    const box = $('channel-detail-box');
-    if (!box || !ch) return;
-    const chBooks = allBooks().filter((b) => b.channelId === ch.id);
-    const joined = state.memberships.includes(ch.id);
-    box.innerHTML = `
-      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:14px; padding-bottom:16px; margin-bottom:20px; border-bottom:1px solid var(--border);">
-        <div>
-          <span class="font-mono" style="font-size:11px; color:var(--accent); font-weight:600;">${esc(ch.handle)} &bull; ${esc(ch.ownerEmail)}</span>
-          <h3 class="font-display" style="font-size:1.5rem; margin:4px 0;">${esc(ch.name)}</h3>
-          <p class="font-serif" style="margin:0; color:var(--ink-secondary);">${esc(ch.bio)}</p>
-        </div>
-        <div style="display:flex; gap:8px;">
-          ${ch.membershipEnabled && !joined ? `<button type="button" data-join-channel="${esc(ch.id)}" class="btn btn-primary btn-sm">Join (₹${esc(ch.membershipPrice)}/mo)</button>` : ''}
-          <button type="button" id="close-ch-detail" class="btn btn-ghost btn-sm">Close</button>
-        </div>
-      </div>
-      <div class="books-grid">${chBooks.map(renderBookCard).join('')}</div>
-    `;
-    box.classList.remove('hidden');
-    $('close-ch-detail').addEventListener('click', () => box.classList.add('hidden'));
   };
 
   /* ===================================================================
@@ -588,24 +584,21 @@ import { PdfEngine } from './pdf-engine.js';
   =================================================================== */
   const switchView = (view) => {
     state.activeView = view;
-    ['ebooks', 'study', 'manga', 'channels', 'library'].forEach((v) => {
-      $(`view-${v}`)?.classList.toggle('hidden', v !== view);
+    ['ebooks', 'study', 'library'].forEach((v) => {
+      const sec = $(`view-${v}`);
+      if (!sec) return;
+      const show = v === view;
+      sec.classList.toggle('hidden', !show);
+      if (show) {
+        sec.classList.remove('view-enter');
+        void sec.offsetWidth;
+        sec.classList.add('view-enter');
+      }
     });
     document.querySelectorAll('.nav-tab').forEach((btn) => btn.classList.toggle('active', btn.dataset.nav === view));
-    document.querySelectorAll('.mob-tab').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.nav === view || (view === 'study' && btn.id === 'mob-study-btn'));
-    });
-    if (view === 'channels') renderChannels();
+    document.querySelectorAll('.mob-tab').forEach((btn) => btn.classList.toggle('active', btn.dataset.nav === view));
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const selectStudyStream = (stream) => {
-    state.studyTab = stream;
-    document.querySelectorAll('[data-study-tab]').forEach((btn) => btn.classList.toggle('is-active', btn.dataset.studyTab === stream));
-    $('desk-study-dropdown').classList.remove('is-open');
-    $('mob-study-modal').classList.add('hidden');
-    switchView('study');
-    renderCatalogs();
+    setTimeout(bindScrollReveals, 80);
   };
 
   const switchLibTab = (tab) => {
@@ -615,7 +608,7 @@ import { PdfEngine } from './pdf-engine.js';
   };
 
   /* ===================================================================
-     READER CORE: OPEN, PDF STREAMING, PROGRESS, SIDEBAR
+     READER CORE
   =================================================================== */
   const setReaderStatus = (msg, show) => {
     const el = $('rdr-status-banner');
@@ -645,16 +638,14 @@ import { PdfEngine } from './pdf-engine.js';
   const syncBookmarkUI = () => {
     const bm = !!state.library[state.readerBookId]?.bookmarked;
     $('rdr-bookmark-btn')?.classList.toggle('is-active', bm);
-    const svg = $('rdr-bm-icon');
-    if (svg) svg.setAttribute('fill', bm ? 'currentColor' : 'none');
+    $('rdr-bm-icon')?.setAttribute('fill', bm ? 'currentColor' : 'none');
   };
 
   const syncPdfProgressUI = (page, total) => {
     const safeTotal = Math.max(1, total || 1);
     const safePage = Math.max(1, Math.min(safeTotal, page || 1));
     const pct = Math.round((safePage / safeTotal) * 100);
-    const book = getBook(state.readerBookId);
-    $('rdr-sub').textContent = `Page ${safePage} of ${safeTotal}${book?.fileSize ? ` • ${formatBytes(book.fileSize)}` : ''} • ${pdfEngine.sourceMode === 'stream-file' ? 'Local Stream' : 'Range Stream'}`;
+    $('rdr-sub').textContent = `Page ${safePage} of ${safeTotal}`;
     $('rdr-scrubber').max = String(safeTotal);
     $('rdr-scrubber').value = String(safePage);
     $('rdr-page-input').max = String(safeTotal);
@@ -663,7 +654,6 @@ import { PdfEngine } from './pdf-engine.js';
     $('rdr-percent').textContent = `${pct}%`;
     $('rdr-prev-btn').disabled = safePage <= 1;
     $('rdr-next-btn').disabled = safePage >= safeTotal;
-    // Update active state in TOC and thumbnails
     document.querySelectorAll('.thumb-item').forEach((el) => el.classList.toggle('is-active', parseInt(el.dataset.thumbPage, 10) === safePage));
     document.querySelectorAll('.toc-item').forEach((el) => el.classList.toggle('is-active', parseInt(el.dataset.tocPage, 10) === safePage));
   };
@@ -676,6 +666,9 @@ import { PdfEngine } from './pdf-engine.js';
     document.querySelectorAll('[data-r-mode]').forEach((b) => b.classList.toggle('is-active', b.dataset.rMode === state.readerMode));
     $('r-zoom-range').value = String(state.readerZoom);
     $('r-zoom-label').textContent = `${Math.round(state.readerZoom * 100)}%`;
+    // Show one-time clear reader guide bar until dismissed
+    const seen = readStore(TIP_KEY, false);
+    $('reader-tip-bar')?.classList.toggle('hidden', !!seen);
   };
 
   const closeReaderShell = () => {
@@ -689,6 +682,18 @@ import { PdfEngine } from './pdf-engine.js';
     renderCatalogs();
   };
 
+  const wrapWords = (text) =>
+    String(text || '')
+      .split(/(\s+)/)
+      .map((tok) => {
+        if (!tok || /^\s+$/.test(tok)) return tok;
+        const clean = tok.replace(/[^a-zA-Z0-9'-]/g, '');
+        return clean.length >= 2
+          ? `<span class="tap-word" data-word="${esc(clean)}">${esc(tok)}</span>`
+          : esc(tok);
+      })
+      .join('');
+
   const showTextMode = () => {
     const book = getBook(state.readerBookId);
     if (!book) return;
@@ -698,7 +703,6 @@ import { PdfEngine } from './pdf-engine.js';
     $('r-pdf-mode-wrap').classList.add('hidden');
     $('r-zoom-wrap').classList.add('hidden');
     $('r-font-wrap').classList.remove('hidden');
-    $('rdr-close-pdf-btn').classList.add('hidden');
 
     const chapters = book.chapters?.length
       ? book.chapters
@@ -708,7 +712,7 @@ import { PdfEngine } from './pdf-engine.js';
     state.currentPlainText = (ch.paragraphs || [ch.summary || book.overview || '']).join(' ');
 
     $('rdr-title').textContent = book.title;
-    $('rdr-sub').textContent = `Chapter ${state.readerChapterIdx + 1} of ${chapters.length} • ${book.author}`;
+    $('rdr-sub').textContent = `Chapter ${state.readerChapterIdx + 1} of ${chapters.length}`;
     $('rdr-heading').textContent = ch.title;
     $('rdr-chapter-progress').textContent = `Ch ${state.readerChapterIdx + 1} / ${chapters.length}`;
 
@@ -733,18 +737,6 @@ import { PdfEngine } from './pdf-engine.js';
     saveReaderProgress();
   };
 
-  const wrapWords = (text) =>
-    String(text || '')
-      .split(/(\s+)/)
-      .map((tok) => {
-        if (!tok || /^\s+$/.test(tok)) return tok;
-        const clean = tok.replace(/[^a-zA-Z0-9'-]/g, '');
-        return clean.length >= 2
-          ? `<span class="tap-word" data-word="${esc(clean)}">${esc(tok)}</span>`
-          : esc(tok);
-      })
-      .join('');
-
   const activatePdfUI = (book, startPage) => {
     state.pdfActive = true;
     $('text-sheet').classList.add('hidden');
@@ -752,7 +744,6 @@ import { PdfEngine } from './pdf-engine.js';
     $('r-pdf-mode-wrap').classList.remove('hidden');
     $('r-zoom-wrap').classList.remove('hidden');
     $('r-font-wrap').classList.add('hidden');
-    $('rdr-close-pdf-btn').classList.toggle('hidden', !book.chapters?.length);
     $('rdr-title').textContent = book.title;
     pdfEngine.mount($('pdf-pages-host'), $('rdr-viewport'), {
       mode: state.readerMode,
@@ -767,21 +758,16 @@ import { PdfEngine } from './pdf-engine.js';
   const openBookReader = async (bookId, targetPageOverride = null) => {
     const book = getBook(bookId);
     if (!book) return;
-    if (!isBookUnlocked(book)) {
-      const ch = getChannel(book.channelId);
-      toast(`Members-only edition. Opening ${ch.name}.`);
-      switchView('channels');
-      inspectChannel(ch.id);
-      return;
-    }
 
     $('global-search-results').classList.add('hidden');
     $('dict-card').classList.add('hidden');
     $('lens-sheet').classList.add('hidden');
     state.searchMatches = [];
     state.searchMatchIdx = -1;
+    state.searchQuery = '';
+    $('pdf-search-input').value = '';
     $('pdf-search-results').innerHTML = '';
-    $('pdf-search-status').textContent = 'Type to search every page';
+    $('pdf-search-status').textContent = 'Searches every page automatically';
     $('search-prev-btn').disabled = true;
     $('search-next-btn').disabled = true;
 
@@ -793,16 +779,15 @@ import { PdfEngine } from './pdf-engine.js';
     openReaderShell();
     syncBookmarkUI();
 
-    // Case 1: Uploaded local PDF (streaming File slice!)
     if (book.isUploaded) {
       let fileBlob = sessionFiles.get(book.id) || null;
       if (!fileBlob) fileBlob = await getPdfBlob(book.id);
       if (!fileBlob) {
-        toast('This large PDF was session-only. Please drop/select it again.');
+        toast('Please drop or pick that large PDF again.');
         closeReaderShell();
         return;
       }
-      setReaderStatus(`Opening ${book.title} via chunked range streaming…`, true);
+      setReaderStatus(`Opening ${book.title}…`, true);
       try {
         const info = await pdfEngine.loadFromFile(fileBlob, book.title);
         if (info.numPages !== book.pages) {
@@ -816,12 +801,11 @@ import { PdfEngine } from './pdf-engine.js';
         saveReaderProgress();
         return;
       } catch {
-        setReaderStatus('Unable to read this PDF file. It may be corrupted or encrypted.', true);
+        setReaderStatus('Could not read this PDF file. Check if it is password-locked or corrupted.', true);
         return;
       }
     }
 
-    // Case 2: Hosted PDF (HTTP 206 Byte-Range streaming)
     if (book.pdfUrl) {
       state.pdfActive = false;
       $('text-sheet').classList.add('hidden');
@@ -833,7 +817,7 @@ import { PdfEngine } from './pdf-engine.js';
       $('rdr-page-total').textContent = `/ ${book.pages || 1}`;
       $('rdr-scrubber').max = String(book.pages || 1);
       $('rdr-scrubber').value = String(startPdfPage);
-      setReaderStatus(`Streaming full PDF (${book.title})…`, true);
+      setReaderStatus(`Loading ${book.title}…`, true);
       try {
         const info = await pdfEngine.loadFromUrl(book.pdfUrl, book.title);
         book.pages = info.numPages;
@@ -844,31 +828,26 @@ import { PdfEngine } from './pdf-engine.js';
         saveReaderProgress();
       } catch {
         showTextMode();
-        setReaderStatus('Full PDF could not be streamed (offline or file:// mode). Showing summary — click Open PDF to load from disk.', true);
+        setReaderStatus('Could not stream the PDF right now. Showing quick overview.', true);
       }
       return;
     }
 
-    // Case 3: Built-in chapter edition
     pdfEngine.destroy();
     setReaderStatus(null, false);
     showTextMode();
   };
 
-  /* Handle user uploading or dropping ANY PDF file */
   const handlePdfUpload = async (file) => {
     if (!file) return;
     if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-      toast('Please choose a valid .pdf file.');
+      toast('Please select a PDF (.pdf) file.');
       return;
     }
     const cleanTitle = file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
     const id = `upload-${file.size}-${cleanTitle.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24)}`;
-
-    // Keep live File reference immediately for zero-copy streaming
     sessionFiles.set(id, file);
 
-    // Check if already in uploaded list
     let meta = state.uploadedBooks.find((b) => b.id === id);
     if (!meta) {
       const palettes = [
@@ -880,20 +859,17 @@ import { PdfEngine } from './pdf-engine.js';
       meta = {
         id,
         title: cleanTitle,
-        author: 'Personal Upload',
+        author: 'Your PDF',
         section: 'ebooks',
         category: 'My PDFs',
-        code: 'PDF',
         pages: 0,
         fileSize: file.size,
         coverBg: pal.bg,
         spineBg: pal.spine,
         accentColor: pal.accent,
-        channelId: 'ch-folio-official',
-        access: 'free',
         isUploaded: true,
-        overview: `Uploaded PDF (${formatBytes(file.size)}) — streams page-by-page smoothly in FolioVault.`,
-        synopsis: `Local book added from your device (${formatBytes(file.size)}). Stored privately in your browser.`,
+        overview: `Added from your device (${formatBytes(file.size)}). Streams smoothly page by page.`,
+        synopsis: `Local PDF saved privately in your browser (${formatBytes(file.size)}).`,
         vocabWords: ['sanctuary', 'perspicacity', 'verisimilitude'],
         chapters: []
       };
@@ -901,57 +877,22 @@ import { PdfEngine } from './pdf-engine.js';
       writeStore(KEYS.UPLOADED_META, state.uploadedBooks);
     }
 
-    toast(`Opening "${cleanTitle}" (${formatBytes(file.size)})…`);
+    toast(`Opening “${cleanTitle}”…`);
     await openBookReader(id);
 
-    // Persist in IndexedDB quietly in background (for files <= 180MB)
     savePdfBlob(id, file, { title: cleanTitle }).then((res) => {
-      if (res.persisted) {
-        toast(`Saved "${cleanTitle}" to My Library for next visit.`);
-      } else if (res.reason === 'too-large') {
-        toast(`Large PDF (${formatBytes(file.size)}) opened in instant streaming mode.`);
-      }
+      if (res.persisted) toast(`Saved “${cleanTitle}” in My Shelf.`);
     });
     renderCatalogs();
   };
 
-  /* Sidebar Tabs: Contents / Thumbnails / Notes */
+  /* Sidebar: Pages / Chapters / Notes */
   const renderSidebarContents = () => {
-    // 1) TOC / Chapters
-    const tocEl = $('sb-panel-toc');
-    if (tocEl) {
-      if (state.pdfActive) {
-        if (state.outlineItems.length) {
-          tocEl.innerHTML = state.outlineItems.map((it) => `
-            <button type="button" class="toc-item ${it.page === pdfEngine.currentPage ? 'is-active' : ''}" data-toc-page="${it.page || 1}" style="padding-left:${10 + (it.level || 0) * 14}px;">
-              <span>${esc(it.title)}</span>
-              ${it.page ? `<span class="toc-pg">${it.page}</span>` : ''}
-            </button>
-          `).join('');
-        } else {
-          tocEl.innerHTML = `<p style="font-family:var(--font-serif); color:var(--r-muted); font-size:0.95rem; padding:8px;">No embedded outline in this PDF. Use the <strong>Pages</strong> tab or <strong>Search</strong> to navigate.</p>`;
-        }
-      } else {
-        const book = getBook(state.readerBookId);
-        const chs = book?.chapters || [];
-        tocEl.innerHTML = chs.map((c, i) => `
-          <button type="button" class="toc-item ${i === state.readerChapterIdx ? 'is-active' : ''}" data-toc-ch="${i}">
-            <span>${esc(c.title)}</span>
-            <span class="toc-pg">${i + 1}</span>
-          </button>
-        `).join('');
-      }
-    }
-
-    // 2) Lazy Page Thumbnails
     const thEl = $('sb-panel-thumbs');
     if (thEl) {
-      if (state.thumbObserver) {
-        state.thumbObserver.disconnect();
-        state.thumbObserver = null;
-      }
+      if (state.thumbObserver) { state.thumbObserver.disconnect(); state.thumbObserver = null; }
       if (!state.pdfActive || !pdfEngine.numPages) {
-        thEl.innerHTML = `<p style="grid-column:1/-1; font-family:var(--font-serif); color:var(--r-muted); font-size:0.92rem; padding:8px;">Thumbnails appear when viewing a PDF.</p>`;
+        thEl.innerHTML = `<p style="grid-column:1/-1; font-family:var(--font-serif); color:var(--r-muted); font-size:0.92rem; padding:8px;">Page previews appear when reading a PDF.</p>`;
       } else if (state.sidebarTab === 'thumbs') {
         const maxThumbs = Math.min(pdfEngine.numPages, 400);
         thEl.innerHTML = Array.from({ length: maxThumbs }, (_, i) => {
@@ -961,9 +902,6 @@ import { PdfEngine } from './pdf-engine.js';
             <span class="thumb-num">${p}</span>
           </button>`;
         }).join('');
-        if (pdfEngine.numPages > maxThumbs) {
-          thEl.insertAdjacentHTML('beforeend', `<div style="grid-column:1/-1; font-family:var(--font-mono); font-size:10px; color:var(--r-muted); text-align:center; padding:8px;">Showing first ${maxThumbs} of ${pdfEngine.numPages} pages. Use scrubber to jump further.</div>`);
-        }
         state.thumbObserver = new IntersectionObserver(
           (entries) => {
             entries.forEach((entry) => {
@@ -982,25 +920,41 @@ import { PdfEngine } from './pdf-engine.js';
       }
     }
 
-    // 3) Book Notes / Highlights
+    const tocEl = $('sb-panel-toc');
+    if (tocEl) {
+      if (state.pdfActive) {
+        tocEl.innerHTML = state.outlineItems.length
+          ? state.outlineItems.map((it) => `
+              <button type="button" class="toc-item ${it.page === pdfEngine.currentPage ? 'is-active' : ''}" data-toc-page="${it.page || 1}" style="padding-left:${10 + (it.level || 0) * 14}px;">
+                <span>${esc(it.title)}</span>
+                ${it.page ? `<span class="toc-pg">${it.page}</span>` : ''}
+              </button>`).join('')
+          : `<p style="font-family:var(--font-serif); color:var(--r-muted); font-size:0.95rem; padding:8px;">No chapter list inside this PDF. Use <strong>Pages</strong> or <strong>Search</strong>.</p>`;
+      } else {
+        const chs = getBook(state.readerBookId)?.chapters || [];
+        tocEl.innerHTML = chs.map((c, i) => `
+          <button type="button" class="toc-item ${i === state.readerChapterIdx ? 'is-active' : ''}" data-toc-ch="${i}">
+            <span>${esc(c.title)}</span>
+            <span class="toc-pg">${i + 1}</span>
+          </button>`).join('');
+      }
+    }
+
     const notesEl = $('sb-panel-notes');
     if (notesEl) {
       const bookNotes = state.notes.filter((n) => n.bookId === state.readerBookId);
-      if (!bookNotes.length) {
-        notesEl.innerHTML = `<p style="font-family:var(--font-serif); color:var(--r-muted); font-size:0.95rem; padding:8px;">Circle any passage with <strong>Circle Search</strong> and save highlights here.</p>`;
-      } else {
-        notesEl.innerHTML = bookNotes.map((n) => `
-          <div class="sidebar-note-card" data-sb-jump-page="${esc(n.page)}" data-sb-is-pdf="${n.isPdf ? '1' : '0'}">
-            <div style="font-family:var(--font-mono); font-size:10px; color:var(--r-accent); margin-bottom:4px;">Page ${esc(n.page)}</div>
-            <div class="font-serif" style="font-size:0.92rem; line-height:1.45;">“${esc(n.text.slice(0, 140))}${n.text.length > 140 ? '…' : ''}”</div>
-          </div>
-        `).join('');
-      }
+      notesEl.innerHTML = bookNotes.length
+        ? bookNotes.map((n) => `
+            <div class="sidebar-note-card" data-sb-jump-page="${esc(n.page)}">
+              <div style="font-family:var(--font-mono); font-size:10px; color:var(--r-accent); margin-bottom:4px;">Page ${esc(n.page)}</div>
+              <div class="font-serif" style="font-size:0.92rem; line-height:1.45;">“${esc(n.text.slice(0, 140))}${n.text.length > 140 ? '…' : ''}”</div>
+            </div>`).join('')
+        : `<p style="font-family:var(--font-serif); color:var(--r-muted); font-size:0.95rem; padding:8px;">Use <strong>Circle Search</strong> to save highlights here.</p>`;
     }
   };
 
   /* ===================================================================
-     IN-BOOK FULL-TEXT SEARCH
+     AUTO-SEARCH IN BOOK
   =================================================================== */
   const openSearchPanel = (initialQuery = '') => {
     $('reader-dict-panel').classList.add('hidden');
@@ -1019,7 +973,7 @@ import { PdfEngine } from './pdf-engine.js';
     const box = $('pdf-search-results');
     if (!state.searchMatches.length) {
       box.innerHTML = state.searchQuery
-        ? `<div style="font-family:var(--font-serif); color:var(--r-muted); font-size:0.95rem; padding:8px 0;">No matches found for “${esc(state.searchQuery)}”.</div>`
+        ? `<div style="font-family:var(--font-serif); color:var(--r-muted); font-size:0.95rem; padding:8px 0;">No matches for “${esc(state.searchQuery)}”.</div>`
         : '';
       $('search-prev-btn').disabled = true;
       $('search-next-btn').disabled = true;
@@ -1040,19 +994,20 @@ import { PdfEngine } from './pdf-engine.js';
     const len = state.searchMatches.length;
     state.searchMatchIdx = ((idx % len) + len) % len;
     const m = state.searchMatches[state.searchMatchIdx];
-    $('pdf-search-status').textContent = `Match ${state.searchMatchIdx + 1} of ${len}`;
+    $('pdf-search-status').textContent = `${state.searchMatchIdx + 1} of ${len} matches`;
     renderSearchMatches();
     document.querySelector(`[data-search-idx="${state.searchMatchIdx}"]`)?.scrollIntoView({ block: 'nearest' });
 
     if (state.pdfActive) {
       if (pdfEngine.currentPage !== m.page) {
+        state.lastPageDir = m.page > pdfEngine.currentPage ? 1 : -1;
         await pdfEngine.goToPage(m.page);
+        triggerPageTurnAnim(state.lastPageDir);
       }
       pdfEngine.setActiveSearchMatch(state.searchQuery, m.page, m.occurrence);
     } else {
       state.readerChapterIdx = Math.max(0, m.page - 1);
       showTextMode();
-      // Highlight matching words on text page
       const qLower = state.searchQuery.toLowerCase();
       document.querySelectorAll('#rdr-prose .tap-word').forEach((el) => {
         if ((el.dataset.word || '').toLowerCase().includes(qLower)) {
@@ -1073,41 +1028,37 @@ import { PdfEngine } from './pdf-engine.js';
     if (!q || q.length < 2) {
       pdfEngine.cancelSearch();
       progWrap.classList.add('hidden');
-      $('pdf-search-status').textContent = 'Enter at least 2 characters';
+      $('pdf-search-status').textContent = 'Type 2+ letters to search';
       renderSearchMatches();
       return;
     }
 
     if (state.pdfActive) {
       progWrap.classList.remove('hidden');
-      progFill.style.width = '4%';
-      $('pdf-search-status').textContent = 'Indexing pages…';
+      progFill.style.width = '5%';
+      $('pdf-search-status').textContent = 'Searching…';
       pdfEngine.searchBook(q, ({ done, indexed, total, matches }) => {
         if (state.searchQuery !== q) return;
         state.searchMatches = matches;
-        const pct = Math.round((indexed / Math.max(1, total)) * 100);
-        progFill.style.width = `${pct}%`;
+        progFill.style.width = `${Math.round((indexed / Math.max(1, total)) * 100)}%`;
         if (done) {
           progWrap.classList.add('hidden');
           $('pdf-search-status').textContent = matches.length
             ? `${matches.length}${matches.length >= 250 ? '+' : ''} match${matches.length === 1 ? '' : 'es'}`
-            : '0 matches';
+            : 'No matches';
         } else {
-          $('pdf-search-status').textContent = `Scanned ${indexed}/${total}… (${matches.length})`;
+          $('pdf-search-status').textContent = `Checking page ${indexed}/${total}… (${matches.length} found)`;
         }
         renderSearchMatches();
       });
     } else {
-      // Built-in chapter search
-      const book = getBook(state.readerBookId);
-      const chs = book?.chapters || [];
+      const chs = getBook(state.readerBookId)?.chapters || [];
       const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
       const matches = [];
       chs.forEach((c, ci) => {
         const txt = (c.paragraphs || []).join(' ');
         rx.lastIndex = 0;
-        let m;
-        let occ = 0;
+        let m, occ = 0;
         while ((m = rx.exec(txt)) !== null) {
           const s = Math.max(0, m.index - 36);
           const e = Math.min(txt.length, m.index + m[0].length + 48);
@@ -1119,14 +1070,14 @@ import { PdfEngine } from './pdf-engine.js';
         }
       });
       state.searchMatches = matches;
-      $('pdf-search-status').textContent = matches.length ? `${matches.length} match${matches.length === 1 ? '' : 'es'}` : '0 matches';
+      $('pdf-search-status').textContent = matches.length ? `${matches.length} match${matches.length === 1 ? '' : 'es'}` : 'No matches';
       renderSearchMatches();
       if (matches.length) jumpToSearchMatch(0);
     }
   };
 
   /* ===================================================================
-     TAP DICTIONARY POPOVER & PANEL
+     CRYSTAL-CLEAR TAP DICTIONARY
   =================================================================== */
   const renderDictSuggestions = (book) => {
     const box = $('dict-panel-suggestions');
@@ -1137,15 +1088,15 @@ import { PdfEngine } from './pdf-engine.js';
 
   const renderEntryHTML = (entry) => {
     const defs = (entry.definitions || [])
-      .map((d) => `<li>${d.pos && entry.definitions.length > 1 ? `<span style="font-family:var(--font-mono); font-size:10px; color:var(--r-muted); text-transform:uppercase;">${esc(d.pos)}:</span> ` : ''}${esc(d.text)}</li>`)
+      .map((d) => `<li>${esc(d.text)}</li>`)
       .join('');
     const ex = entry.example
-      ? `<div class="dict-example">${entry.contextLabel ? `<span style="font-family:var(--font-mono); font-size:9.5px; font-style:normal; text-transform:uppercase; color:var(--r-muted); display:block; margin-bottom:2px;">${esc(entry.contextLabel)}</span>` : ''}&ldquo;${esc(entry.example)}&rdquo;</div>`
+      ? `<div class="dict-example"><span class="dict-section-label" style="display:block;">${esc(entry.contextLabel || 'Example')}</span>&ldquo;${esc(entry.example)}&rdquo;</div>`
       : '';
     const syns = entry.synonyms?.length
-      ? `<div class="dict-syn-row"><span style="font-family:var(--font-mono); font-size:10px; color:var(--r-muted);">SIMILAR:</span>${entry.synonyms.map((s) => `<button type="button" class="dict-syn-chip" data-dict-lookup="${esc(s)}">${esc(s)}</button>`).join('')}</div>`
+      ? `<div class="dict-syn-row"><span class="dict-section-label" style="margin:0 4px 0 0;">Similar:</span>${entry.synonyms.map((s) => `<button type="button" class="dict-syn-chip" data-dict-lookup="${esc(s)}">${esc(s)}</button>`).join('')}</div>`
       : '';
-    return `<ol class="dict-def-list">${defs}</ol>${ex}${syns}`;
+    return `<div class="dict-section-label">Meaning</div><ol class="dict-def-list">${defs}</ol>${ex}${syns}`;
   };
 
   const positionDictCard = (anchorEl) => {
@@ -1160,9 +1111,7 @@ import { PdfEngine } from './pdf-engine.js';
     }
     const r = anchorEl.getBoundingClientRect();
     const cardW = Math.min(410, window.innerWidth - 24);
-    let left = r.left + r.width / 2 - cardW / 2;
-    left = Math.max(12, Math.min(window.innerWidth - cardW - 12, left));
-
+    const left = Math.max(12, Math.min(window.innerWidth - cardW - 12, r.left + r.width / 2 - cardW / 2));
     const spaceBelow = window.innerHeight - r.bottom - 72;
     card.style.transform = 'none';
     card.style.left = `${left}px`;
@@ -1186,8 +1135,8 @@ import { PdfEngine } from './pdf-engine.js';
     $('dc-term').textContent = cleaned;
     $('dc-phonetic').textContent = '';
     $('dc-pos').textContent = 'looking up…';
-    $('dc-source').textContent = 'Dictionary';
-    $('dc-body').innerHTML = `<p style="font-family:var(--font-serif); color:var(--r-muted); margin:4px 0;">Fetching definition…</p>`;
+    $('dc-source').textContent = '';
+    $('dc-body').innerHTML = `<p style="font-family:var(--font-serif); color:var(--r-muted); margin:4px 0;">Finding meaning…</p>`;
     $('dc-web-link').href = `https://en.wiktionary.org/wiki/${encodeURIComponent(cleaned.toLowerCase())}`;
     card.classList.remove('hidden');
     positionDictCard(anchorEl);
@@ -1199,19 +1148,11 @@ import { PdfEngine } from './pdf-engine.js';
 
     $('dc-term').textContent = entry.word;
     $('dc-phonetic').textContent = entry.phonetic || '';
-    $('dc-pos').textContent = entry.pos || 'term';
-    $('dc-source').textContent = entry.source || 'Dictionary';
+    $('dc-pos').textContent = entry.pos || 'word';
+    $('dc-source').textContent = entry.source === 'Vault Glossary' ? 'Instant' : entry.source;
     $('dc-body').innerHTML = renderEntryHTML(entry);
-    if (entry.wikiUrl) {
-      $('dc-web-link').href = entry.wikiUrl;
-      $('dc-web-link').textContent = 'Wikipedia ↗';
-    } else {
-      $('dc-web-link').href = `https://en.wiktionary.org/wiki/${encodeURIComponent(entry.lemma.toLowerCase())}`;
-      $('dc-web-link').textContent = 'Wiktionary ↗';
-    }
-
-    const alreadySaved = state.vocab.some((v) => v.word.toLowerCase() === entry.word.toLowerCase());
-    $('dc-save-btn').textContent = alreadySaved ? 'Saved ✓' : 'Save Word';
+    $('dc-web-link').href = entry.wikiUrl || `https://en.wiktionary.org/wiki/${encodeURIComponent(entry.lemma.toLowerCase())}`;
+    $('dc-save-btn').textContent = state.vocab.some((v) => v.word.toLowerCase() === entry.word.toLowerCase()) ? 'Saved ✓' : 'Save Word';
     positionDictCard(anchorEl);
   };
 
@@ -1224,13 +1165,13 @@ import { PdfEngine } from './pdf-engine.js';
     $('rdr-search-btn').classList.remove('is-active');
     $('dict-panel-input').value = cleaned;
     const resBox = $('dict-panel-result');
-    resBox.innerHTML = 'Looking up…';
+    resBox.innerHTML = 'Finding meaning…';
     const pageText = state.pdfActive ? pdfEngine.getPagePlainText(pdfEngine.currentPage) : state.currentPlainText;
     const entry = await lookupWord(cleaned, pageText);
     if (!entry) return;
     state.activeDictEntry = entry;
     resBox.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:8px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:10px;">
         <div>
           <div class="font-display" style="font-size:1.25rem; font-weight:600;">${esc(entry.word)}</div>
           <div style="display:flex; gap:6px; align-items:center; margin-top:2px;">
@@ -1238,22 +1179,22 @@ import { PdfEngine } from './pdf-engine.js';
             ${entry.phonetic ? `<span class="font-mono" style="font-size:11px; color:var(--r-muted);">${esc(entry.phonetic)}</span>` : ''}
           </div>
         </div>
-        <button type="button" data-speak-word="${esc(entry.word)}" data-speak-audio="${esc(entry.audio || '')}" class="r-btn" style="padding:0 7px;">&#9654;</button>
+        <button type="button" data-speak-word="${esc(entry.word)}" data-speak-audio="${esc(entry.audio || '')}" class="dict-listen-btn">Listen</button>
       </div>
       ${renderEntryHTML(entry)}
-      <div style="margin-top:10px; display:flex; gap:6px;">
-        <button type="button" id="dp-save-word-btn" class="r-btn is-active" style="height:28px;">Save Word</button>
-        <button type="button" data-find-in-book="${esc(entry.word)}" class="r-btn" style="height:28px; border:1px solid var(--r-border);">Find in Book</button>
+      <div style="margin-top:12px; display:flex; gap:6px;">
+        <button type="button" id="dp-save-word-btn" class="r-btn is-active" style="height:30px;">Save Word</button>
+        <button type="button" data-find-in-book="${esc(entry.word)}" class="r-btn" style="height:30px; border:1px solid var(--r-border);">Find in Book</button>
       </div>
     `;
-    $('dp-save-word-btn')?.addEventListener('click', () => saveCurrentDictWord());
+    $('dp-save-word-btn')?.addEventListener('click', saveCurrentDictWord);
   };
 
   const saveCurrentDictWord = () => {
     const entry = state.activeDictEntry;
     if (!entry) return;
     if (state.vocab.some((v) => v.word.toLowerCase() === entry.word.toLowerCase())) {
-      toast(`“${entry.word}” is already in your wordbook.`);
+      toast(`“${entry.word}” is already saved.`);
       return;
     }
     const book = getBook(state.readerBookId);
@@ -1269,12 +1210,12 @@ import { PdfEngine } from './pdf-engine.js';
     });
     writeStore(KEYS.VOCAB, state.vocab);
     $('dc-save-btn').textContent = 'Saved ✓';
-    if ($('stat-saved-words')) $('stat-saved-words').textContent = String(state.vocab.length);
-    toast(`Saved “${entry.word}” to My Library → Words.`);
+    if ($('stat-saved-words')) $('stat-saved-words').textContent = state.vocab.length.toLocaleString();
+    toast(`Saved “${entry.word}” to My Shelf → Saved Words.`);
   };
 
   /* ===================================================================
-     CIRCLE SEARCH LENS
+     CRYSTAL-CLEAR CIRCLE SEARCH (3 simple tabs)
   =================================================================== */
   const renderLensTabContent = async (tab) => {
     state.activeLensTab = tab;
@@ -1284,31 +1225,25 @@ import { PdfEngine } from './pdf-engine.js';
 
     if (tab === 'summary') {
       const s = summarizeSelection(text, 'summary');
-      body.innerHTML = `<div style="font-family:var(--font-mono); font-size:10px; color:var(--r-muted); margin-bottom:6px; text-transform:uppercase;">${esc(s.meta)}</div>${s.html}`;
-    } else if (tab === 'keys') {
-      const s = summarizeSelection(text, 'keys');
-      body.innerHTML = `<div style="font-family:var(--font-mono); font-size:10px; color:var(--r-muted); margin-bottom:6px; text-transform:uppercase;">${esc(s.meta)}</div>${s.html}`;
+      const k = summarizeSelection(text, 'keys');
+      body.innerHTML = `<div class="dict-section-label">${esc(s.meta)}</div>${s.html}<div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--r-border);"><div class="dict-section-label">Main Points</div>${k.html}</div>`;
     } else if (tab === 'words') {
       const kws = extractKeywords(text, 12);
       body.innerHTML = kws.length
-        ? `<div style="font-family:var(--font-mono); font-size:10px; color:var(--r-muted); margin-bottom:8px; text-transform:uppercase;">Tap any word to define</div>
+        ? `<div class="dict-section-label" style="margin-bottom:8px;">Tap any word to see its meaning</div>
            <div style="display:flex; flex-wrap:wrap; gap:6px;">${kws.map((w) => `<button type="button" class="lens-word-chip" data-lens-define="${esc(w)}">${esc(w)}</button>`).join('')}</div>`
-        : '<p style="margin:0; color:var(--r-muted);">Circle a longer passage to extract key vocabulary.</p>';
+        : '<p style="margin:0; color:var(--r-muted);">Circle a longer sentence to pull out key words.</p>';
     } else if (tab === 'wiki') {
       const entities = extractEntities(text);
       const query = entities[0] || extractKeywords(text, 1)[0] || text.slice(0, 40);
-      body.innerHTML = `<p style="margin:0; color:var(--r-muted);">Checking Wikipedia for “${esc(query)}”…</p>`;
+      body.innerHTML = `<p style="margin:0; color:var(--r-muted);">Checking background info for “${esc(query)}”…</p>`;
       const wiki = await lookupWikipedia(query);
       if (state.activeLensTab !== 'wiki') return;
-      if (wiki) {
-        body.innerHTML = `
-          <div style="font-family:var(--font-display); font-weight:600; font-size:1.05rem; margin-bottom:4px;">${esc(wiki.title)}</div>
-          <p style="margin:0 0 8px;">${esc(wiki.extract)}</p>
-          <a href="${esc(wiki.url)}" target="_blank" rel="noopener noreferrer" style="font-family:var(--font-mono); font-size:11px;">Read full article on Wikipedia ↗</a>
-        `;
-      } else {
-        body.innerHTML = `<p style="margin:0; color:var(--r-muted);">No Wikipedia article matched “${esc(query)}”. Try <strong>Search Web</strong> below.</p>`;
-      }
+      body.innerHTML = wiki
+        ? `<div style="font-family:var(--font-display); font-weight:600; font-size:1.05rem; margin-bottom:4px;">${esc(wiki.title)}</div>
+           <p style="margin:0 0 8px;">${esc(wiki.extract)}</p>
+           <a href="${esc(wiki.url)}" target="_blank" rel="noopener noreferrer" style="font-family:var(--font-mono); font-size:11px;">Read more on Wikipedia ↗</a>`
+        : `<p style="margin:0; color:var(--r-muted);">No encyclopedia entry found for “${esc(query)}”. Try <strong>Google ↗</strong> below.</p>`;
     }
   };
 
@@ -1325,30 +1260,23 @@ import { PdfEngine } from './pdf-engine.js';
       overlay: $('lasso-overlay'),
       canvas: $('lasso-canvas'),
       wordSelector: selector,
-      onCancel: () => {
-        $('rdr-circle-btn').classList.remove('is-active');
-      },
+      onCancel: () => $('rdr-circle-btn').classList.remove('is-active'),
       onComplete: ({ hits, text, boxWidth, boxHeight }) => {
         $('rdr-circle-btn').classList.remove('is-active');
         hits.forEach((h) => h.el.classList.add('is-circled-word'));
         state.activeLensHits = hits;
 
-        // 1–2 word quick circle opens Dictionary Card straight away!
+        // Small circle over 1–2 words goes straight to plain-English Word Card
         if (hits.length > 0 && hits.length <= 2 && boxWidth < 260 && boxHeight < 110) {
           openDictCard(hits[0].word, hits[0].el);
           return;
         }
 
-        // Fall back to active page text if user circled wide blank area around page
-        const fallbackText = state.pdfActive
-          ? pdfEngine.getPagePlainText(pdfEngine.currentPage)
-          : state.currentPlainText;
-        const captured = text && text.length >= 3 ? text : fallbackText;
-        state.activeLensText = captured;
-
+        const fallback = state.pdfActive ? pdfEngine.getPagePlainText(pdfEngine.currentPage) : state.currentPlainText;
+        const captured = text && text.length >= 3 ? text : fallback;
         $('ls-text').value = captured;
         const wc = captured.split(/\s+/).filter(Boolean).length;
-        $('ls-scope').textContent = hits.length ? `${wc} word${wc === 1 ? '' : 's'}` : 'Current Page';
+        $('ls-scope').textContent = hits.length ? `${wc} word${wc === 1 ? '' : 's'}` : 'This page';
         $('ls-google-link').href = `https://www.google.com/search?q=${encodeURIComponent(captured.slice(0, 180))}`;
         $('lens-sheet').classList.remove('hidden');
         renderLensTabContent('summary');
@@ -1369,38 +1297,21 @@ import { PdfEngine } from './pdf-engine.js';
       return;
     }
     clr.classList.remove('hidden');
-    const bookHits = allBooks().filter((b) => `${b.title} ${b.author} ${b.code} ${b.category}`.toLowerCase().includes(q)).slice(0, 5);
-    const wordHits = state.vocab.filter((v) => v.word.toLowerCase().includes(q)).slice(0, 3);
-
-    if (!bookHits.length && !wordHits.length) {
-      box.innerHTML = `<div style="padding:14px; text-align:center; font-family:var(--font-serif); color:var(--ink-muted);">No matches for “${esc(qRaw)}”.</div>`;
+    const bookHits = allBooks().filter((b) => `${b.title} ${b.author} ${b.category} ${b.genre || ''}`.toLowerCase().includes(q)).slice(0, 6);
+    if (!bookHits.length) {
+      box.innerHTML = `<div style="padding:14px; text-align:center; font-family:var(--font-serif); color:var(--ink-muted);">No books matched “${esc(qRaw)}”.</div>`;
       box.classList.remove('hidden');
       return;
     }
-
-    const booksHtml = bookHits.map((b) => `
+    box.innerHTML = bookHits.map((b) => `
       <div class="search-hit">
         <div style="min-width:0;">
           <div class="font-display" style="font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(b.title)}</div>
-          <div class="font-serif" style="font-size:12px; color:var(--ink-muted);">${esc(b.author)} &bull; ${esc(b.code)}</div>
+          <div class="font-serif" style="font-size:12px; color:var(--ink-muted);">${esc(b.author)}${b.pages ? ` · ${b.pages}p` : ''}</div>
         </div>
-        <div style="display:flex; gap:5px; flex-shrink:0;">
-          <button type="button" data-read-book="${esc(b.id)}" class="btn btn-primary btn-sm">Open</button>
-        </div>
+        <button type="button" data-read-book="${esc(b.id)}" class="btn btn-primary btn-sm">Read</button>
       </div>
     `).join('');
-
-    const wordsHtml = wordHits.map((v) => `
-      <div class="search-hit">
-        <div style="min-width:0;">
-          <div class="font-mono" style="font-size:11.5px; color:var(--accent); font-weight:600;">${esc(v.word)}</div>
-          <div style="font-size:11.5px; color:var(--ink-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(v.def)}</div>
-        </div>
-        <button type="button" data-nav="library" class="btn btn-ghost btn-sm">Word</button>
-      </div>
-    `).join('');
-
-    box.innerHTML = `${booksHtml}${wordsHtml ? `<div style="border-top:1px solid var(--border); margin:6px 0; padding-top:6px;">${wordsHtml}</div>` : ''}`;
     box.classList.remove('hidden');
   };
 
@@ -1417,55 +1328,19 @@ import { PdfEngine } from './pdf-engine.js';
   };
 
   /* ===================================================================
-     AUTH & CHANNELS
-  =================================================================== */
-  const syncAuthUI = () => {
-    $('gmail-btn-text').textContent = state.user ? state.user.name.split(' ')[0] : 'Sign in';
-    $('gmail-signout-btn').classList.toggle('hidden', !state.user);
-  };
-
-  const openChannelStudio = () => {
-    if (!state.user) {
-      toast('Sign in first to manage a creator channel.');
-      $('gmail-modal').classList.remove('hidden');
-      return;
-    }
-    $('channel-user-note').textContent = `Signed in as ${state.user.name} (${state.user.email})`;
-    const mine = state.channels.find((c) => c.ownerEmail.toLowerCase() === state.user.email.toLowerCase());
-    if (mine) {
-      $('ch-name').value = mine.name;
-      $('ch-handle').value = mine.handle;
-      $('ch-bio').value = mine.bio;
-      $('ch-mem-enabled').checked = !!mine.membershipEnabled;
-      $('ch-mem-price').value = mine.membershipPrice || 149;
-    } else {
-      $('ch-name').value = `${state.user.name} Press`;
-      $('ch-handle').value = `@${state.user.email.split('@')[0].replace(/[^a-z0-9]/gi, '').toLowerCase()}`;
-      $('ch-bio').value = 'Independent publisher on FolioVault.';
-      $('ch-mem-enabled').checked = false;
-    }
-    $('channel-modal').classList.remove('hidden');
-  };
-
-  /* ===================================================================
-     GLOBAL EVENT LISTENERS
+     EVENTS
   =================================================================== */
   document.body.addEventListener('click', async (e) => {
     const t = e.target;
 
     if (!t.closest('#global-search-wrap')) $('global-search-results').classList.add('hidden');
-    if (!t.closest('#desk-study-dropdown')) $('desk-study-dropdown').classList.remove('is-open');
     if (!t.closest('#reader-settings-popover') && !t.closest('#rdr-settings-btn')) {
       $('reader-settings-popover')?.classList.add('hidden');
     }
 
     const closeModal = t.closest('[data-close-modal]');
-    if (closeModal) {
-      $(closeModal.dataset.closeModal)?.classList.add('hidden');
-      return;
-    }
+    if (closeModal) { $(closeModal.dataset.closeModal)?.classList.add('hidden'); return; }
 
-    // Delete uploaded PDF
     const delUp = t.closest('[data-delete-upload]');
     if (delUp) {
       e.stopPropagation();
@@ -1477,11 +1352,10 @@ import { PdfEngine } from './pdf-engine.js';
       sessionFiles.delete(id);
       await deletePdfBlob(id);
       renderCatalogs();
-      toast('Uploaded PDF removed from library.');
+      toast('Removed PDF from My Shelf.');
       return;
     }
 
-    // Tap word in PDF or text sheet (allow natural multi-word text drag selection!)
     const wordEl = t.closest('.pdf-word, .tap-word');
     if (wordEl && state.readerOpen) {
       const sel = window.getSelection()?.toString().trim() || '';
@@ -1491,53 +1365,38 @@ import { PdfEngine } from './pdf-engine.js';
     }
 
     const dictLookup = t.closest('[data-dict-lookup]');
-    if (dictLookup) {
-      openDictPanelLookup(dictLookup.dataset.dictLookup);
-      return;
-    }
+    if (dictLookup) { openDictPanelLookup(dictLookup.dataset.dictLookup); return; }
 
     const lensDef = t.closest('[data-lens-define]');
-    if (lensDef) {
-      openDictCard(lensDef.dataset.lensDefine, null);
-      return;
-    }
+    if (lensDef) { openDictCard(lensDef.dataset.lensDefine, null); return; }
 
     const speakBtn = t.closest('[data-speak-word]');
-    if (speakBtn) {
-      speakWord(speakBtn.dataset.speakWord, speakBtn.dataset.speakAudio || '');
-      return;
-    }
+    if (speakBtn) { speakWord(speakBtn.dataset.speakWord, speakBtn.dataset.speakAudio || ''); return; }
 
     const findBook = t.closest('[data-find-in-book]');
-    if (findBook) {
-      openSearchPanel(findBook.dataset.findInBook);
-      return;
-    }
+    if (findBook) { openSearchPanel(findBook.dataset.findInBook); return; }
 
     const navEl = t.closest('[data-nav]');
-    if (navEl) {
-      if (navEl.dataset.nav === 'study') $('desk-study-dropdown').classList.toggle('is-open');
-      switchView(navEl.dataset.nav);
-      return;
-    }
+    if (navEl) { switchView(navEl.dataset.nav); return; }
 
-    const studyPick = t.closest('[data-study-pick]');
-    if (studyPick) {
-      selectStudyStream(studyPick.dataset.studyPick);
+    const genrePill = t.closest('[data-genre-pill]');
+    if (genrePill) {
+      state.ebooksFilter = genrePill.dataset.genrePill;
+      document.querySelectorAll('[data-genre-pill]').forEach((b) => b.classList.toggle('is-active', b === genrePill));
+      renderCatalogs();
       return;
     }
 
     const studyTab = t.closest('[data-study-tab]');
     if (studyTab) {
-      selectStudyStream(studyTab.dataset.studyTab);
+      state.studyTab = studyTab.dataset.studyTab;
+      document.querySelectorAll('[data-study-tab]').forEach((b) => b.classList.toggle('is-active', b === studyTab));
+      renderCatalogs();
       return;
     }
 
     const libTab = t.closest('[data-lib-tab]');
-    if (libTab) {
-      switchLibTab(libTab.dataset.libTab);
-      return;
-    }
+    if (libTab) { switchLibTab(libTab.dataset.libTab); return; }
 
     const readEl = t.closest('[data-read-book]');
     if (readEl && !t.closest('[data-inspect-book]') && !t.closest('[data-delete-upload]')) {
@@ -1546,37 +1405,7 @@ import { PdfEngine } from './pdf-engine.js';
     }
 
     const inspEl = t.closest('[data-inspect-book]');
-    if (inspEl) {
-      e.stopPropagation();
-      openStudio(inspEl.dataset.inspectBook);
-      return;
-    }
-
-    const chEl = t.closest('[data-open-channel]');
-    if (chEl) {
-      switchView('channels');
-      inspectChannel(chEl.dataset.openChannel);
-      return;
-    }
-
-    const joinEl = t.closest('[data-join-channel]');
-    if (joinEl) {
-      if (!state.user) {
-        toast('Sign in first to join a channel.');
-        $('gmail-modal').classList.remove('hidden');
-        return;
-      }
-      const cid = joinEl.dataset.joinChannel;
-      if (!state.memberships.includes(cid)) {
-        state.memberships.push(cid);
-        writeStore(KEYS.MEMBERSHIPS, state.memberships);
-      }
-      toast(`Joined ${getChannel(cid).name}.`);
-      renderCatalogs();
-      renderChannels();
-      if (state.activeChannelId === cid) inspectChannel(cid);
-      return;
-    }
+    if (inspEl) { e.stopPropagation(); openStudio(inspEl.dataset.inspectBook); return; }
 
     const heroAng = t.closest('[data-hero-angle]');
     if (heroAng) {
@@ -1602,9 +1431,8 @@ import { PdfEngine } from './pdf-engine.js';
 
     const copyEl = t.closest('[data-copy]');
     if (copyEl) {
-      const val = copyEl.dataset.copy;
-      navigator.clipboard?.writeText(val).catch(() => {});
-      toast(`Copied: ${val}`);
+      navigator.clipboard?.writeText(copyEl.dataset.copy).catch(() => {});
+      toast(`Copied: ${copyEl.dataset.copy}`);
       return;
     }
 
@@ -1612,56 +1440,36 @@ import { PdfEngine } from './pdf-engine.js';
     if (sbTab) {
       state.sidebarTab = sbTab.dataset.sbTab;
       document.querySelectorAll('[data-sb-tab]').forEach((b) => b.classList.toggle('is-active', b.dataset.sbTab === state.sidebarTab));
-      ['toc', 'thumbs', 'notes'].forEach((k) => $(`sb-panel-${k}`).classList.toggle('hidden', k !== state.sidebarTab));
+      ['thumbs', 'toc', 'notes'].forEach((k) => $(`sb-panel-${k}`).classList.toggle('hidden', k !== state.sidebarTab));
       renderSidebarContents();
       return;
     }
 
-    const tocPg = t.closest('[data-toc-page]');
-    if (tocPg) {
-      pdfEngine.goToPage(parseInt(tocPg.dataset.tocPage, 10));
-      return;
-    }
-    const tocCh = t.closest('[data-toc-ch]');
-    if (tocCh) {
-      state.readerChapterIdx = parseInt(tocCh.dataset.tocCh, 10);
-      showTextMode();
-      return;
-    }
     const thumb = t.closest('[data-thumb-page]');
-    if (thumb) {
-      pdfEngine.goToPage(parseInt(thumb.dataset.thumbPage, 10));
-      return;
-    }
+    if (thumb) { pdfEngine.goToPage(parseInt(thumb.dataset.thumbPage, 10)); return; }
+
+    const tocPg = t.closest('[data-toc-page]');
+    if (tocPg) { pdfEngine.goToPage(parseInt(tocPg.dataset.tocPage, 10)); return; }
+
+    const tocCh = t.closest('[data-toc-ch]');
+    if (tocCh) { state.readerChapterIdx = parseInt(tocCh.dataset.tocCh, 10); showTextMode(); return; }
 
     const sbNote = t.closest('[data-sb-jump-page]');
     if (sbNote) {
       const pg = parseInt(sbNote.dataset.sbJumpPage, 10) || 1;
       if (state.pdfActive) pdfEngine.goToPage(pg);
-      else {
-        state.readerChapterIdx = Math.max(0, pg - 1);
-        showTextMode();
-      }
+      else { state.readerChapterIdx = Math.max(0, pg - 1); showTextMode(); }
       return;
     }
 
     const searchIdxEl = t.closest('[data-search-idx]');
-    if (searchIdxEl) {
-      jumpToSearchMatch(parseInt(searchIdxEl.dataset.searchIdx, 10));
-      return;
-    }
+    if (searchIdxEl) { jumpToSearchMatch(parseInt(searchIdxEl.dataset.searchIdx, 10)); return; }
 
     const lsTab = t.closest('[data-ls-tab]');
-    if (lsTab) {
-      renderLensTabContent(lsTab.dataset.lsTab);
-      return;
-    }
+    if (lsTab) { renderLensTabContent(lsTab.dataset.lsTab); return; }
 
     const rTheme = t.closest('[data-r-theme]');
-    if (rTheme) {
-      applyReaderTheme(rTheme.dataset.rTheme);
-      return;
-    }
+    if (rTheme) { applyReaderTheme(rTheme.dataset.rTheme); return; }
 
     const rMode = t.closest('[data-r-mode]');
     if (rMode && state.pdfActive) {
@@ -1702,22 +1510,16 @@ import { PdfEngine } from './pdf-engine.js';
     if (jumpNote) {
       const note = state.notes.find((n) => n.id === jumpNote.dataset.jumpNote);
       if (note) openBookReader(note.bookId, note.page);
-      return;
     }
   });
 
-  // Top Header & Catalog Inputs
+  // Header, Hero, Filters & Exports
   $('theme-toggle-btn').addEventListener('click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark'));
   $('global-search-input').addEventListener('input', (e) => renderGlobalSearch(e.target.value));
-  $('global-search-clear').addEventListener('click', () => {
-    $('global-search-input').value = '';
-    renderGlobalSearch('');
-  });
+  $('global-search-clear').addEventListener('click', () => { $('global-search-input').value = ''; renderGlobalSearch(''); });
   $('ebooks-filter-input').addEventListener('input', (e) => { state.ebooksQuery = e.target.value; renderCatalogs(); });
-  $('ebooks-filter-select').addEventListener('change', (e) => { state.ebooksFilter = e.target.value; renderCatalogs(); });
   $('study-filter-input').addEventListener('input', (e) => { state.studyQuery = e.target.value; renderCatalogs(); });
 
-  // Hero & Studio
   $('hero-read-btn').addEventListener('click', () => openBookReader(state.heroBookId));
   $('hero-upload-btn').addEventListener('click', () => $('pdf-file-input').click());
   $('hero-inspect-btn').addEventListener('click', () => openStudio(state.heroBookId));
@@ -1725,6 +1527,7 @@ import { PdfEngine } from './pdf-engine.js';
     state.heroAutoSpin = !state.heroAutoSpin;
     e.currentTarget.classList.toggle('is-active', state.heroAutoSpin);
   });
+
   $('studio-zoom-range').addEventListener('input', (e) => {
     $('studio-zoom-box').style.transform = `scale(${e.target.value})`;
     $('studio-zoom-pct').textContent = `${Math.round(parseFloat(e.target.value) * 100)}%`;
@@ -1734,21 +1537,24 @@ import { PdfEngine } from './pdf-engine.js';
     openBookReader(state.studioBookId);
   });
 
-  // PDF Uploads & Global Drag-and-Drop
-  ['header-open-pdf-btn', 'dropzone-browse-btn', 'lib-upload-btn', 'empty-upload-btn', 'rdr-open-pdf-btn'].forEach((id) => {
-    $(id)?.addEventListener('click', () => $('pdf-file-input').click());
+  ['header-open-pdf-btn', 'lib-upload-btn', 'empty-upload-btn', 'rdr-open-pdf-btn'].forEach((id) => {
+    $(id)?.addEventListener('click', () => {
+      $('reader-settings-popover')?.classList.add('hidden');
+      $('pdf-file-input').click();
+    });
   });
   $('pdf-file-input').addEventListener('change', (e) => {
     if (e.target.files?.[0]) handlePdfUpload(e.target.files[0]);
     e.target.value = '';
   });
 
+  // Global drag-and-drop PDF import
   let dragDepth = 0;
   window.addEventListener('dragenter', (e) => {
     if (e.dataTransfer?.types?.includes('Files')) {
       dragDepth++;
       $('global-drop-overlay').classList.remove('hidden');
-      $('inline-dropzone')?.classList.add('is-dragover');
+      $('shelf-dropzone')?.classList.add('is-dragover');
     }
   });
   window.addEventListener('dragover', (e) => {
@@ -1758,7 +1564,7 @@ import { PdfEngine } from './pdf-engine.js';
     dragDepth = Math.max(0, dragDepth - 1);
     if (dragDepth === 0) {
       $('global-drop-overlay').classList.add('hidden');
-      $('inline-dropzone')?.classList.remove('is-dragover');
+      $('shelf-dropzone')?.classList.remove('is-dragover');
     }
   });
   window.addEventListener('drop', (e) => {
@@ -1766,112 +1572,9 @@ import { PdfEngine } from './pdf-engine.js';
       e.preventDefault();
       dragDepth = 0;
       $('global-drop-overlay').classList.add('hidden');
-      $('inline-dropzone')?.classList.remove('is-dragover');
+      $('shelf-dropzone')?.classList.remove('is-dragover');
       handlePdfUpload(e.dataTransfer.files[0]);
     }
-  });
-
-  // Modals & Forms
-  $('mob-study-btn').addEventListener('click', () => $('mob-study-modal').classList.remove('hidden'));
-  $('gmail-signin-btn').addEventListener('click', () => $('gmail-modal').classList.remove('hidden'));
-  $('open-channel-modal-btn').addEventListener('click', openChannelStudio);
-  $('channels-launch-btn').addEventListener('click', openChannelStudio);
-  $('open-support-btn').addEventListener('click', () => $('support-modal').classList.remove('hidden'));
-
-  $('gmail-form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const name = $('gmail-name').value.trim();
-    const email = $('gmail-email').value.trim().toLowerCase();
-    if (!email.includes('@')) {
-      toast('Please enter a valid email address.');
-      return;
-    }
-    state.user = { name, email };
-    writeStore(KEYS.USER, state.user);
-    syncAuthUI();
-    $('gmail-modal').classList.add('hidden');
-    toast(`Signed in as ${name}.`);
-  });
-  $('demo-login-btn').addEventListener('click', () => {
-    state.user = { name: 'FolioVault Reader', email: 'folio29@gmail.com' };
-    writeStore(KEYS.USER, state.user);
-    syncAuthUI();
-    $('gmail-modal').classList.add('hidden');
-    toast('Signed in as folio29@gmail.com.');
-  });
-  $('gmail-signout-btn').addEventListener('click', () => {
-    state.user = null;
-    writeStore(KEYS.USER, null);
-    syncAuthUI();
-    $('gmail-modal').classList.add('hidden');
-    toast('Signed out.');
-  });
-
-  $('channel-form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    if (!state.user) return;
-    const name = $('ch-name').value.trim();
-    let handle = $('ch-handle').value.trim();
-    if (!handle.startsWith('@')) handle = `@${handle}`;
-    const bio = $('ch-bio').value.trim();
-    const membershipEnabled = $('ch-mem-enabled').checked;
-    const membershipPrice = parseInt($('ch-mem-price').value, 10) || 149;
-    const existing = state.channels.find((c) => c.ownerEmail.toLowerCase() === state.user.email.toLowerCase());
-    if (existing) Object.assign(existing, { name, handle, bio, membershipEnabled, membershipPrice });
-    else state.channels.unshift({ id: `ch-${Date.now()}`, ownerEmail: state.user.email, ownerName: state.user.name, name, handle, bio, membershipEnabled, membershipPrice });
-    writeStore(KEYS.CHANNELS, state.channels);
-    renderChannels();
-    toast(`Channel “${name}” saved.`);
-  });
-
-  $('publish-form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    if (!state.user) return;
-    let ch = state.channels.find((c) => c.ownerEmail.toLowerCase() === state.user.email.toLowerCase());
-    if (!ch) {
-      ch = { id: `ch-${Date.now()}`, ownerEmail: state.user.email, ownerName: state.user.name, name: `${state.user.name} Press`, handle: `@${state.user.email.split('@')[0].replace(/[^a-z0-9]/gi, '').toLowerCase()}`, bio: 'Independent creator on FolioVault.', membershipEnabled: false, membershipPrice: 149 };
-      state.channels.unshift(ch);
-      writeStore(KEYS.CHANNELS, state.channels);
-    }
-    const title = $('pub-title').value.trim();
-    const category = $('pub-cat').value;
-    const pages = parseInt($('pub-pages').value, 10) || 200;
-    const mrp = parseInt($('pub-mrp').value, 10) || 499;
-    const access = $('pub-access').value;
-    const desc = $('pub-desc').value.trim();
-    const paras = $('pub-body').value.trim().split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-    state.customBooks.unshift({
-      id: `custom-${Date.now()}`,
-      title,
-      author: state.user.name,
-      section: ['Class 12', 'Engineering', 'Medicine', 'Exam Essentials'].includes(category) ? 'study' : category === 'Manga' ? 'manga' : 'ebooks',
-      category,
-      code: `CH-${Math.floor(100 + Math.random() * 899)}`,
-      pages,
-      mrp,
-      coverBg: 'linear-gradient(155deg, #3c2629 0%, #201416 100%)',
-      spineBg: '#2a1a1c',
-      accentColor: '#d9a45b',
-      channelId: ch.id,
-      access,
-      isCustom: true,
-      overview: desc,
-      synopsis: desc,
-      chapters: [{ title: 'Chapter 1', summary: desc, paragraphs: paras.length ? paras : [desc] }]
-    });
-    writeStore(KEYS.CUSTOM_BOOKS, state.customBooks);
-    $('publish-form').reset();
-    $('channel-modal').classList.add('hidden');
-    renderCatalogs();
-    renderChannels();
-    toast(`Published “${title}”.`);
-  });
-
-  $('support-form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    $('support-form').reset();
-    $('support-modal').classList.add('hidden');
-    toast('Request queued for folio29@gmail.com.');
   });
 
   $('clear-library-btn').addEventListener('click', () => {
@@ -1880,27 +1583,27 @@ import { PdfEngine } from './pdf-engine.js';
     renderCatalogs();
     toast('Reading history cleared.');
   });
-
   $('export-vocab-btn').addEventListener('click', () => {
     if (!state.vocab.length) return toast('No saved words to export.');
     const csvCell = (s) => `"${String(s || '').replace(/"/g, '""')}"`;
-    const rows = [['Word', 'POS', 'Phonetic', 'Definition', 'Example', 'Book'].join(',')];
-    state.vocab.forEach((v) => rows.push([v.word, v.pos, v.phonetic, v.def, v.example, v.bookTitle].map(csvCell).join(',')));
-    downloadFile('foliovault-wordbook.csv', rows.join('\n'), 'text/csv;charset=utf-8');
-    toast('Exported wordbook CSV.');
+    const rows = [['Word', 'Meaning', 'Example', 'Book'].join(',')];
+    state.vocab.forEach((v) => rows.push([v.word, v.def, v.example, v.bookTitle].map(csvCell).join(',')));
+    downloadFile('foliovault-words.csv', rows.join('\n'), 'text/csv;charset=utf-8');
+    toast('Downloaded word list CSV.');
   });
-
   $('export-notes-btn').addEventListener('click', () => {
     if (!state.notes.length) return toast('No highlights to export.');
-    const md = ['# FolioVault Highlights', '']
-      .concat(state.notes.map((n) => `### ${n.bookTitle} (Page ${n.page})\n> ${n.text}\n`))
-      .join('\n');
+    const md = ['# FolioVault Highlights', ''].concat(state.notes.map((n) => `### ${n.bookTitle} (Page ${n.page})\n> ${n.text}\n`)).join('\n');
     downloadFile('foliovault-highlights.md', md, 'text/markdown;charset=utf-8');
-    toast('Exported highlights Markdown.');
+    toast('Downloaded highlights Markdown.');
   });
 
   // Reader Controls
   $('exit-reader-btn').addEventListener('click', closeReaderShell);
+  $('dismiss-tip-btn').addEventListener('click', () => {
+    writeStore(TIP_KEY, true);
+    $('reader-tip-bar').classList.add('hidden');
+  });
   $('rdr-sidebar-btn').addEventListener('click', () => {
     const sb = $('reader-sidebar');
     const willOpen = sb.classList.contains('hidden');
@@ -1911,10 +1614,7 @@ import { PdfEngine } from './pdf-engine.js';
   $('rdr-search-btn').addEventListener('click', () => {
     const panel = $('reader-search-panel');
     if (panel.classList.contains('hidden')) openSearchPanel();
-    else {
-      panel.classList.add('hidden');
-      $('rdr-search-btn').classList.remove('is-active');
-    }
+    else { panel.classList.add('hidden'); $('rdr-search-btn').classList.remove('is-active'); }
   });
   $('search-panel-close').addEventListener('click', () => {
     $('reader-search-panel').classList.add('hidden');
@@ -1937,11 +1637,6 @@ import { PdfEngine } from './pdf-engine.js';
     e.stopPropagation();
     $('reader-settings-popover').classList.toggle('hidden');
   });
-  $('rdr-close-pdf-btn').addEventListener('click', () => {
-    $('reader-settings-popover').classList.add('hidden');
-    showTextMode();
-  });
-
   $('rdr-bookmark-btn').addEventListener('click', () => {
     if (!state.readerBookId) return;
     const prev = state.library[state.readerBookId] || { chapterIdx: state.readerChapterIdx, pdfPage: 1, bookmarked: false };
@@ -1953,7 +1648,7 @@ import { PdfEngine } from './pdf-engine.js';
     toast(prev.bookmarked ? 'Page bookmarked.' : 'Bookmark removed.');
   });
 
-  // Zoom controls
+  // Zoom
   const applyZoom = (val, fitMode = 'manual') => {
     state.readerZoom = Math.max(0.7, Math.min(2.2, parseFloat(val) || 1));
     state.readerFit = fitMode;
@@ -1974,27 +1669,32 @@ import { PdfEngine } from './pdf-engine.js';
   $('r-fit-width').addEventListener('click', () => applyZoom(1.0, 'width'));
   $('r-fit-page').addEventListener('click', () => applyZoom(1.0, 'page'));
 
-  // Pagination & Scrubber
-  const stepPage = (delta) => {
+  // Page Turn with Smooth Directional Animation
+  const stepPage = async (delta) => {
+    state.lastPageDir = delta >= 0 ? 1 : -1;
     if (state.pdfActive) {
       const jump = state.readerMode === 'spread' && pdfEngine.currentPage > 1 ? delta * 2 : delta;
-      pdfEngine.goToPage(pdfEngine.currentPage + jump);
+      await pdfEngine.goToPage(pdfEngine.currentPage + jump);
+      triggerPageTurnAnim(state.lastPageDir);
     } else {
-      const book = getBook(state.readerBookId);
-      const len = book?.chapters?.length || 1;
+      const len = getBook(state.readerBookId)?.chapters?.length || 1;
       const next = Math.max(0, Math.min(len - 1, state.readerChapterIdx + delta));
       if (next !== state.readerChapterIdx) {
         state.readerChapterIdx = next;
         showTextMode();
+        triggerPageTurnAnim(state.lastPageDir);
       }
     }
   };
   $('rdr-prev-btn').addEventListener('click', () => stepPage(-1));
   $('rdr-next-btn').addEventListener('click', () => stepPage(1));
-  $('rdr-page-input').addEventListener('change', (e) => {
+  $('rdr-page-input').addEventListener('change', async (e) => {
     const pg = parseInt(e.target.value, 10) || 1;
-    if (state.pdfActive) pdfEngine.goToPage(pg);
-    else {
+    if (state.pdfActive) {
+      const dir = pg >= pdfEngine.currentPage ? 1 : -1;
+      await pdfEngine.goToPage(pg);
+      triggerPageTurnAnim(dir);
+    } else {
       state.readerChapterIdx = Math.max(0, pg - 1);
       showTextMode();
     }
@@ -2008,22 +1708,26 @@ import { PdfEngine } from './pdf-engine.js';
     clearTimeout(scrubTimer);
     scrubTimer = setTimeout(() => {
       if (state.pdfActive) pdfEngine.goToPage(pg);
-      else {
-        state.readerChapterIdx = Math.max(0, pg - 1);
-        showTextMode();
-      }
+      else { state.readerChapterIdx = Math.max(0, pg - 1); showTextMode(); }
     }, 90);
   });
 
-  // Search Panel Forms
+  // Live Auto-Search as user types (320ms debounce)
+  let searchDebounce;
+  $('pdf-search-input').addEventListener('input', (e) => {
+    clearTimeout(searchDebounce);
+    const val = e.target.value;
+    searchDebounce = setTimeout(() => runBookSearch(val), 320);
+  });
   $('pdf-search-form').addEventListener('submit', (e) => {
     e.preventDefault();
+    clearTimeout(searchDebounce);
     runBookSearch($('pdf-search-input').value);
   });
   $('search-prev-btn').addEventListener('click', () => jumpToSearchMatch(state.searchMatchIdx - 1));
   $('search-next-btn').addEventListener('click', () => jumpToSearchMatch(state.searchMatchIdx + 1));
 
-  // Dictionary Panel & Card
+  // Dictionary & Circle Search events
   $('dict-panel-form').addEventListener('submit', (e) => {
     e.preventDefault();
     openDictPanelLookup($('dict-panel-input').value);
@@ -2043,7 +1747,6 @@ import { PdfEngine } from './pdf-engine.js';
     }
   });
 
-  // Circle Search Triggers & Sheet Actions
   $('rdr-circle-btn').addEventListener('click', triggerCircleSearch);
   $('rdr-floating-fab').addEventListener('click', triggerCircleSearch);
   $('lasso-cancel-btn').addEventListener('click', () => {
@@ -2055,13 +1758,12 @@ import { PdfEngine } from './pdf-engine.js';
     document.querySelectorAll('.is-circled-word').forEach((el) => el.classList.remove('is-circled-word'));
   });
   $('ls-text').addEventListener('input', (e) => {
-    const val = e.target.value.trim();
-    $('ls-google-link').href = `https://www.google.com/search?q=${encodeURIComponent(val.slice(0, 180))}`;
+    $('ls-google-link').href = `https://www.google.com/search?q=${encodeURIComponent(e.target.value.trim().slice(0, 180))}`;
     renderLensTabContent(state.activeLensTab);
   });
   $('ls-copy-btn').addEventListener('click', () => {
     navigator.clipboard?.writeText($('ls-text').value).catch(() => {});
-    toast('Copied selection to clipboard.');
+    toast('Copied selection.');
   });
   $('ls-search-book-btn').addEventListener('click', () => {
     const val = $('ls-text').value.trim().split(/\s+/).slice(0, 4).join(' ');
@@ -2085,10 +1787,10 @@ import { PdfEngine } from './pdf-engine.js';
     writeStore(KEYS.NOTES, state.notes);
     renderSidebarContents();
     renderCatalogs();
-    toast(`Saved highlight on page ${page}.`);
+    toast(`Saved note on page ${page}.`);
   });
 
-  // Keyboard shortcuts inside reader
+  // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
     if (!state.readerOpen) return;
     const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
@@ -2115,32 +1817,37 @@ import { PdfEngine } from './pdf-engine.js';
     else if (e.key === '-') applyZoom(state.readerZoom - 0.15, 'manual');
   });
 
-  // Responsive PDF resize handler
   let resizeTimer;
   window.addEventListener('resize', () => {
     if (!state.readerOpen || !state.pdfActive) return;
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => {
-      pdfEngine.renderView(pdfEngine.currentPage);
-    }, 240);
+    resizeTimer = setTimeout(() => pdfEngine.renderView(pdfEngine.currentPage), 240);
   });
 
   /* ===================================================================
      INIT
   =================================================================== */
   applyTheme(state.theme);
-  syncAuthUI();
   $('hero-book-3d').innerHTML = buildBook3DFaces(getBook(state.heroBookId), false);
   syncHero3D();
   renderCatalogs();
-  renderChannels();
+  updateScrollProgress();
 
-  bindDrag3D('hero-book-3d', () => ({ rx: state.heroRx, ry: state.heroRy }), (rx, ry) => { state.heroRx = rx; state.heroRy = ry; syncHero3D(); });
-  bindDrag3D('studio-book-3d', () => ({ rx: state.studioRx, ry: state.studioRy }), (rx, ry) => { state.studioRx = rx; state.studioRy = ry; syncStudio3D(); });
+  bindDrag3D(
+    'hero-book-3d',
+    () => ({ rx: state.heroRx, ry: state.heroRy }),
+    (rx, ry) => { state.heroRx = rx; state.heroRy = ry; syncHero3D(); },
+    (dragging) => $('hero-float-wrap')?.classList.toggle('is-dragging', dragging)
+  );
+  bindDrag3D(
+    'studio-book-3d',
+    () => ({ rx: state.studioRx, ry: state.studioRy }),
+    (rx, ry) => { state.studioRx = rx; state.studioRy = ry; syncStudio3D(); }
+  );
 
   const spinLoop = () => {
     if (state.heroAutoSpin && !state.readerOpen) {
-      state.heroRy = (state.heroRy + 0.35) % 360;
+      state.heroRy = (state.heroRy + 0.38) % 360;
       syncHero3D();
     }
     requestAnimationFrame(spinLoop);
