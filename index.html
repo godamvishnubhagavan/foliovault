@@ -9,10 +9,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400&family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/tokens.css?v=3" />
-  <link rel="stylesheet" href="css/styles.css?v=3" />
-  <link rel="stylesheet" href="css/reader.css?v=3" />
-  <link rel="stylesheet" href="css/animations.css?v=3" />
+  <link rel="stylesheet" href="css/tokens.css?v=4" />
+  <link rel="stylesheet" href="css/styles.css?v=4" />
+  <link rel="stylesheet" href="css/reader.css?v=4" />
+  <link rel="stylesheet" href="css/animations.css?v=4" />
   <script src="vendor/pdf.min.js" defer></script>
 </head>
 <body>
@@ -90,7 +90,7 @@
           <div class="hero-kicker hero-anim-1">Free Classic Library &bull; Smart PDF Reader</div>
           <h1 class="hero-title hero-anim-2">Read any book, <em>understand every word.</em></h1>
           <p class="hero-lead hero-anim-3">
-            Explore 25 free classics or drop in your own large PDFs. Tap any word to hear and learn its meaning, circle any sentence to explain it, or search an entire book in seconds.
+            Explore 25 free classics, 18 full-PDF Study books, and 6 illustrated Manga chapters—or drop in your own large PDFs. Tap any word to hear and learn its meaning, circle any sentence to explain it, or search an entire book in seconds.
           </p>
           <div class="hero-cta-row hero-anim-4">
             <button type="button" id="hero-read-btn" class="btn btn-primary">
@@ -125,8 +125,8 @@
 
       <!-- Animated Metrics Ribbon -->
       <div class="metrics-ribbon">
-        <div class="metric-item"><span class="metric-value" id="stat-total-pdfs" data-count-target="25">0</span><span class="metric-label">Full-PDF Classics</span></div>
-        <div class="metric-item"><span class="metric-value" id="stat-total-pages" data-count-target="4136">0</span><span class="metric-label">Searchable Pages</span></div>
+        <div class="metric-item"><span class="metric-value" id="stat-total-pdfs" data-count-target="49">0</span><span class="metric-label">Full-PDF Volumes</span></div>
+        <div class="metric-item"><span class="metric-value" id="stat-total-pages" data-count-target="6910">0</span><span class="metric-label">Searchable Pages</span></div>
         <div class="metric-item"><span class="metric-value" id="stat-saved-words" data-count-target="0">0</span><span class="metric-label">Saved Words</span></div>
         <div class="metric-item"><span class="metric-value" id="stat-saved-notes" data-count-target="0">0</span><span class="metric-label">Highlights</span></div>
       </div>
@@ -157,33 +157,33 @@
       </div>
     </section>
 
-    <!-- VIEW 2: STUDY & MANGA (Combined & Simple) -->
+    <!-- VIEW 2: STUDY & MANGA (Full PDF Library) -->
     <section id="view-study" class="hidden">
       <div class="section-header">
         <div>
-          <span class="section-kicker">Study &amp; Visual Library</span>
-          <h2 class="section-title">Study Notes &amp; Manga Gallery</h2>
-          <p class="section-sub">Quick-read chapter previews across academic tracks alongside illustrated collector manga volumes.</p>
+          <span class="section-kicker">18 Full-PDF Study Editions</span>
+          <h2 class="section-title">Study Library &amp; Manga Shelf</h2>
+          <p class="section-sub">6 original formula-and-diagram handbooks plus 12 classic science, math, medicine, and exam-prep PDFs—alongside 6 illustrated Manga Chapter 1 PDFs.</p>
         </div>
         <input type="text" id="study-filter-input" class="fv-input" placeholder="Filter subject or title…" style="width:220px;" />
       </div>
 
       <div class="genre-pills-bar" role="tablist" aria-label="Filter study track">
-        <button type="button" data-study-tab="All" class="genre-pill is-active">All Study (8)</button>
-        <button type="button" data-study-tab="Class 12" class="genre-pill">Class 12</button>
-        <button type="button" data-study-tab="Engineering" class="genre-pill">Engineering</button>
-        <button type="button" data-study-tab="Medicine" class="genre-pill">Medicine</button>
-        <button type="button" data-study-tab="Exam Essentials" class="genre-pill">Exam Prep</button>
+        <button type="button" data-study-tab="All" class="genre-pill is-active">All Study (18)</button>
+        <button type="button" data-study-tab="Class 12" class="genre-pill">Class 12 (6)</button>
+        <button type="button" data-study-tab="Engineering" class="genre-pill">Engineering (5)</button>
+        <button type="button" data-study-tab="Medicine" class="genre-pill">Medicine (3)</button>
+        <button type="button" data-study-tab="Exam Essentials" class="genre-pill">Exam Prep (4)</button>
       </div>
       <div id="study-grid" class="books-grid"></div>
 
       <div class="section-block" style="margin-top:52px;">
         <div class="section-header">
           <div>
-            <span class="section-kicker">Collector Plates</span>
-            <h2 class="section-title">Manga Showcase</h2>
+            <span class="section-kicker">Collector Plates &amp; Full Chapter 1 PDFs</span>
+            <h2 class="section-title">Manga Shelf</h2>
           </div>
-          <span class="badge badge-neutral">4 Volumes</span>
+          <span class="badge badge-neutral">6 Illustrated PDFs</span>
         </div>
         <div class="plates-grid" style="margin-bottom:28px;">
           <figure class="plate-frame reveal-item">
@@ -198,6 +198,20 @@
             <figcaption class="plate-caption">
               <span class="plate-caption-title">Fifth Observatory</span>
               <span class="plate-caption-meta">Gouache Edition</span>
+            </figcaption>
+          </figure>
+          <figure class="plate-frame reveal-item">
+            <img src="assets/manga-vs-p1.jpg" alt="Velvet Symphony gothic recital hall monochrome manga spread" />
+            <figcaption class="plate-caption">
+              <span class="plate-caption-title">Midnight Conservatory</span>
+              <span class="plate-caption-meta">Monochrome Ink Spread</span>
+            </figcaption>
+          </figure>
+          <figure class="plate-frame reveal-item">
+            <img src="assets/cover-five-rings.jpg" alt="Five Rings wandering ronin overlooking basalt cliffs" style="object-position:50% 26%;" />
+            <figcaption class="plate-caption">
+              <span class="plate-caption-title">Cape Iwado</span>
+              <span class="plate-caption-meta">Woodblock Wash Edition</span>
             </figcaption>
           </figure>
         </div>
@@ -276,7 +290,7 @@
       <div>
         <div class="brand-wordmark" style="font-size:1.25rem;">Folio<span>Vault</span></div>
         <p class="font-serif" style="color:var(--ink-secondary); max-width:50ch; margin:8px 0 0; font-size:1rem;">
-          Free streaming PDF reader with 25 public-domain classics. Your uploads, saved words, and highlights stay private in your browser.
+          Free streaming PDF reader with 25 public-domain classics, 18 Study editions, and 6 illustrated Manga chapters. Your uploads, saved words, and highlights stay private in your browser.
         </p>
       </div>
       <div class="contact-row" style="margin-top:0;">
@@ -634,6 +648,6 @@
     <span id="fv-toast-text">Notification</span>
   </div>
 
-  <script type="module" src="js/app.js?v=3"></script>
+  <script type="module" src="js/app.js?v=4"></script>
 </body>
 </html>

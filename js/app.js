@@ -4,13 +4,13 @@
    crystal-clear Tap Dictionary, and freehand Circle Search.
    ========================================================================= */
 
-import { INITIAL_BOOKS } from './data.js';
+import { INITIAL_BOOKS } from './data.js?v=4';
 import {
   KEYS, readStore, writeStore,
   savePdfBlob, getPdfBlob, deletePdfBlob, formatBytes
 } from './storage.js';
 import { lookupWord, lookupWikipedia, speakWord, cleanTerm } from './dictionary.js';
-import { launchCircleLens, extractKeywords, extractEntities, summarizeSelection } from './lens.js?v=3';
+import { launchCircleLens, extractKeywords, extractEntities, summarizeSelection } from './lens.js?v=4';
 import { PdfEngine } from './pdf-engine.js';
 
 (() => {
@@ -405,6 +405,10 @@ import { PdfEngine } from './pdf-engine.js';
 
     const topBadge = book.isUploaded
       ? `<span class="badge badge-pdf">My PDF</span>`
+      : book.section === 'manga'
+      ? `<span class="badge badge-pdf">Manga PDF</span>`
+      : book.section === 'study'
+      ? `<span class="badge badge-pdf">Study PDF</span>`
       : hasPdf
       ? `<span class="badge badge-pdf">Full PDF</span>`
       : `<span class="badge badge-free">${esc(book.category)}</span>`;
